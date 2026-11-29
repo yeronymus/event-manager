@@ -45,7 +45,12 @@ async def _asgi_raw_request(
     method: str,
     path: str,
     query_string: str = "",
+    headers: dict[str, str] | None = None,
 ) -> tuple[int, dict[str, str], bytes]:
+    raw_headers = [
+        (k.lower().encode("latin-1"), v.encode("latin-1"))
+        for k, v in (headers or {}).items()
+    ]
     scope = {
         "type": "http",
         "asgi": {"version": "3.0"},
@@ -55,7 +60,7 @@ async def _asgi_raw_request(
         "path": path,
         "raw_path": path.encode("ascii"),
         "query_string": query_string.encode("ascii"),
-        "headers": [],
+        "headers": raw_headers,
         "client": ("127.0.0.1", 50000),
         "server": ("testserver", 80),
     }
@@ -378,8 +383,15 @@ async def test_platform_api_locales_presets_rules_and_spayd_qr(session):
             ],
         },
     )
+    from app.config import settings
+    from app.db.models import ChatAdmin
+    import hashlib
+    import hmac
+    import time
+    import urllib.parse
+
     creator = User(user_id=9301, full_name="Organizer", player_position=Position.GK)
-    session.add_all([chat, creator])
+    session.add_all([chat, creator, ChatAdmin(chat_id=-1009301, user_id=9301)])
     await session.commit()
 
     game = Game(
@@ -428,9 +440,23 @@ async def test_platform_api_locales_presets_rules_and_spayd_qr(session):
     assert body_rules["policy"]["free_cancellation_hours"] == 18
     assert body_rules["contacts"][0]["url"] == "https://t.me/league_ops_example"
 
-    # 5) /api/v1/billing/games/{id}/spayd & /qr.svg
-    code_bill, _, raw_bill = await _asgi_raw_request(
+    # 5) /api/v1/billing/games/{id}/spayd & /qr.svg require tenant membership
+    code_unauth, _, _ = await _asgi_raw_request(
         test_app, "GET", f"/api/v1/billing/games/{game.id}/spayd"
+    )
+    assert code_unauth == 401
+
+    tma_payload = {
+        "auth_date": str(int(time.time())),
+        "user": '{"id": 9301, "first_name": "Organizer"}',
+    }
+    check_str = "\n".join(f"{k}={v}" for k, v in sorted(tma_payload.items()))
+    secret_key = hmac.new(b"WebAppData", settings.bot_token.encode(), hashlib.sha256).digest()
+    tma_payload["hash"] = hmac.new(secret_key, check_str.encode(), hashlib.sha256).hexdigest()
+    auth_hdr = {"Authorization": f"tma {urllib.parse.urlencode(tma_payload)}"}
+
+    code_bill, _, raw_bill = await _asgi_raw_request(
+        test_app, "GET", f"/api/v1/billing/games/{game.id}/spayd", headers=auth_hdr
     )
     assert code_bill == 200
     body_bill = json.loads(raw_bill)
@@ -438,7 +464,7 @@ async def test_platform_api_locales_presets_rules_and_spayd_qr(session):
     assert body_bill["spayd_payload"].startswith("SPD*1.0*ACC:CZ6508000000192000145399*AM:180.00")
 
     code_qr, hdrs_qr, raw_qr = await _asgi_raw_request(
-        test_app, "GET", f"/api/v1/billing/games/{game.id}/qr.svg"
+        test_app, "GET", f"/api/v1/billing/games/{game.id}/qr.svg", headers=auth_hdr
     )
     assert code_qr == 200
     assert "image/svg+xml" in hdrs_qr.get("content-type", "")

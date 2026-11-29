@@ -51,7 +51,7 @@ async def test_get_random_ad_success(mock_choices):
 
     mock_choices.return_value = [ad2]
 
-    res = await get_random_ad(chat_id=-1003437568976, user_id=456, session=session, lang="en")
+    res = await get_random_ad(chat_id=-100999888777, user_id=456, session=session, lang="en")
 
     assert res["status"] == "ok"
     assert res["ad"]["id"] == 2
@@ -85,7 +85,7 @@ async def test_record_ad_click_increments_metrics():
 
 @pytest.mark.asyncio
 async def test_sponsor_service_bondus_onboarding_and_owner_english_notification():
-    sponsor = get_sponsor_for_chat(-1003437568976)
+    sponsor = get_sponsor_for_chat(-100999888777)
     assert sponsor is not None
     assert sponsor.id == "21coffee"
     assert "bondus.cz" in sponsor.registration_url
@@ -96,7 +96,7 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     # Case 1: Player has NO loyalty_card_id yet -> receives Bondus onboarding guide with DB name hinted
     user_new = User(user_id=11, full_name="Alisher Test", username="alish", language="ru")
     cm_new = ChatMember(
-        chat_id=-1003437568976,
+        chat_id=-100999888777,
         user_id=11,
         full_name="Alisher Test",
         loyalty_card_id=None,
@@ -108,7 +108,7 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     await process_mvp_winners_sponsor_rewards(
         bot=bot_mock,
         session=session,
-        chat_id=-1003437568976,
+        chat_id=-100999888777,
         game_num=24,
         mvp_ids=[11],
     )
@@ -122,7 +122,7 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     bot_mock.send_message.reset_mock()
     session2 = AsyncMock()
     session2.get.side_effect = [
-        Chat(chat_id=-1003437568976, title="Perfectland Ballers"),
+        Chat(chat_id=-100999888777, title="Sample Sports Club"),
         user_new,
     ]
     admin_res = MagicMock()
@@ -132,7 +132,7 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     sent = await notify_owner_of_mvp_reward(
         bot=bot_mock,
         session=session2,
-        chat_id=-1003437568976,
+        chat_id=-100999888777,
         game_num=24,
         player_user_id=11,
         loyalty_name="Alisher Test",

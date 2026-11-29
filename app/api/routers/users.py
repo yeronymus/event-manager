@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy import desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.auth import get_user_from_header
+from app.api.auth import get_user_from_header, verify_tenant_membership
 from app.core.domain.sport_presets import get_sport_preset
 from app.core.domain.tenant_policy import (
     resolve_billing_mode,
@@ -179,12 +179,58 @@ async def get_chats(
 @router.get("/users/search")
 async def search_users(
     query: str,
+    chat_id: int | None = None,
     user_id: int = Depends(get_user_from_header),
     session: AsyncSession = Depends(get_session),
 ):
-    logger.info(f"Searching users: query='{query}', user_id={user_id}")
+    from app.config import settings
+    from app.db.models import ChatAdmin
+
+    caller = await session.get(User, user_id)
+    is_privileged = (
+        user_id == settings.system_owner_id
+        or user_id in settings.admin_ids
+        or bool(caller and getattr(caller, "is_superadmin", False))
+    )
+
+    if chat_id is not None and not is_privileged:
+        await verify_tenant_membership(chat_id, user_id, session=session)
+
     user_repo = UserRepository(session)
     users = await user_repo.search_users(query)
+
+    if not is_privileged:
+        if chat_id is not None:
+            allowed_chats = set(_resolve_chat_ids(chat_id))
+        else:
+            prof_chats = (
+                await session.execute(
+                    select(PlayerProfile.chat_id).where(PlayerProfile.user_id == user_id)
+                )
+            ).scalars().all()
+            admin_chats = (
+                await session.execute(
+                    select(ChatAdmin.chat_id).where(ChatAdmin.user_id == user_id)
+                )
+            ).scalars().all()
+            allowed_chats = set(prof_chats) | set(admin_chats)
+
+        if not allowed_chats:
+            users = [u for u in users if u.user_id == user_id]
+        else:
+            candidate_ids = [u.user_id for u in users]
+            if candidate_ids:
+                shared_ids = set(
+                    (
+                        await session.execute(
+                            select(PlayerProfile.user_id).where(
+                                PlayerProfile.chat_id.in_(allowed_chats),
+                                PlayerProfile.user_id.in_(candidate_ids),
+                            )
+                        )
+                    ).scalars().all()
+                ) | {user_id}
+                users = [u for u in users if u.user_id in shared_ids]
 
     return [
         {
@@ -327,6 +373,7 @@ async def get_leaderboard(
     session: AsyncSession = Depends(get_session),
 ):
     """Returns top players in the group for the Mini-App with goals."""
+    await verify_tenant_membership(chat_id, user_id, session=session)
     chat_ids = _resolve_chat_ids(chat_id)
 
     goals_sub = (
@@ -565,3 +612,150 @@ async def get_my_history(
         session, game_ids, user_id
     )
     return await _format_game_history(games, signups_map, history_map, session)
+
+
+@router.get("/users/me/export")
+async def export_my_personal_data(
+    user_id: int = Depends(get_user_from_header),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    GDPR Art. 15 (Right of Access) & Art. 20 (Data Portability):
+    Exports all personal data stored for the authenticated user in structured JSON.
+    """
+    from app.db.models import ChatMember, MvpRewardClaim, OrganizationMember
+
+    user = await session.get(User, user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    profiles = (
+        await session.execute(select(PlayerProfile).where(PlayerProfile.user_id == user_id))
+    ).scalars().all()
+    memberships = (
+        await session.execute(select(ChatMember).where(ChatMember.user_id == user_id))
+    ).scalars().all()
+    org_memberships = (
+        await session.execute(select(OrganizationMember).where(OrganizationMember.user_id == user_id))
+    ).scalars().all()
+    signups = (
+        await session.execute(select(Signup).where(Signup.user_id == user_id))
+    ).scalars().all()
+    stats = (
+        await session.execute(select(GameStats).where(GameStats.user_id == user_id))
+    ).scalars().all()
+    cards = (
+        await session.execute(select(PlayerCard).where(PlayerCard.user_id == user_id))
+    ).scalars().all()
+    rewards = (
+        await session.execute(select(MvpRewardClaim).where(MvpRewardClaim.user_id == user_id))
+    ).scalars().all()
+
+    return {
+        "exported_at_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "user": {
+            "user_id": user.user_id,
+            "full_name": user.full_name,
+            "username": user.username,
+            "player_position": user.player_position.value if user.player_position else None,
+            "alt_positions": list(user.alt_positions or []),
+            "language": user.language.value if hasattr(user.language, "value") else user.language,
+            "rating": user.rating,
+            "games_played": user.games_played,
+            "stats_matches": user.stats_matches,
+            "stats_mvp": user.stats_mvp,
+            "has_multisport_card": bool(getattr(user, "has_multisport_card", False)),
+            "is_anonymized": bool(getattr(user, "is_anonymized", False)),
+            "created_at": user.created_at.isoformat() if user.created_at else None,
+        },
+        "group_profiles": [
+            {
+                "chat_id": p.chat_id,
+                "rating": p.rating,
+                "games_played": p.games_played,
+                "stats_matches": p.stats_matches,
+                "stats_mvp": p.stats_mvp,
+            }
+            for p in profiles
+        ],
+        "chat_memberships": [
+            {
+                "chat_id": m.chat_id,
+                "status": m.status,
+                "is_registered": m.is_registered,
+                "loyalty_card_id": m.loyalty_card_id,
+                "first_seen_at": m.first_seen_at.isoformat() if m.first_seen_at else None,
+                "last_seen_at": m.last_seen_at.isoformat() if m.last_seen_at else None,
+            }
+            for m in memberships
+        ],
+        "organization_memberships": [
+            {
+                "organization_id": om.organization_id,
+                "role": om.role,
+                "work_email": om.work_email,
+                "is_verified_employee": om.is_verified_employee,
+                "has_multisport_card": om.has_multisport_card,
+            }
+            for om in org_memberships
+        ],
+        "signups": [
+            {
+                "game_id": s.game_id,
+                "status": s.status.value if hasattr(s.status, "value") else str(s.status),
+                "team": s.team.value if getattr(s, "team", None) and hasattr(s.team, "value") else None,
+                "is_paid": bool(s.is_paid),
+                "is_late": bool(s.is_late),
+            }
+            for s in signups
+        ],
+        "match_stats": [
+            {"game_id": st.game_id, "goals": st.goals, "assists": st.assists, "is_mvp": st.is_mvp}
+            for st in stats
+        ],
+        "disciplinary_cards": [
+            {
+                "chat_id": c.chat_id,
+                "card_type": c.card_type,
+                "weeks": c.weeks,
+                "reason": c.reason,
+                "is_active": c.is_active,
+            }
+            for c in cards
+        ],
+        "mvp_rewards": [
+            {
+                "code": r.code,
+                "chat_id": r.chat_id,
+                "sponsor_name": r.sponsor_name,
+                "reward_title": r.reward_title,
+                "status": r.status,
+            }
+            for r in rewards
+        ],
+    }
+
+
+@router.delete("/users/me")
+async def delete_or_anonymize_my_account(
+    user_id: int = Depends(get_user_from_header),
+    session: AsyncSession = Depends(get_session),
+):
+    """
+    GDPR Art. 17 self-service erasure workflow:
+    Anonymizes hot PII across User, ChatMember, and OrganizationMember while archiving
+    an encrypted snapshot in ShadowIdentityVault to preserve relational match history.
+    """
+    from app.core.services.shadow_vault import archive_and_anonymize_user
+
+    try:
+        res = await archive_and_anonymize_user(
+            session,
+            user_id=user_id,
+            actor_user_id=user_id,
+            reason="user_self_gdpr_erasure",
+        )
+        await session.commit()
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))

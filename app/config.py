@@ -76,6 +76,10 @@ class Settings(BaseSettings):
     # (kept separate from BOT_TOKEN so bot token rotation never invalidates encrypted archives)
     vault_master_key: str = ""
 
+    # Optional Sponsor Overrides via Environment (avoids committing personal IDs to Git)
+    sponsor_recipient_telegram_id: Optional[int] = None
+    sponsor_chat_ids: List[int] = []
+
     # Bootstrap Seed Chats
     initial_chats: List[Dict[str, Any]] = []
 

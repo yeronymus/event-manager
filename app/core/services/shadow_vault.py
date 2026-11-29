@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.services.audit import record_audit_log
 from app.core.services.saas import decrypt_secret_envelope, encrypt_secret_envelope
-from app.db.models import ChatMember, Position, ShadowIdentityVault, User
+from app.db.models import ChatMember, OrganizationMember, Position, ShadowIdentityVault, User
 
 
 async def archive_and_anonymize_user(
@@ -41,6 +41,16 @@ async def archive_and_anonymize_user(
         if hasattr(user.player_position, "value")
         else str(user.player_position or "CM")
     )
+    cm_stmt = select(ChatMember).where(ChatMember.user_id == user_id)
+    if chat_id is not None:
+        cm_stmt = cm_stmt.where(ChatMember.chat_id == chat_id)
+    cm_rows = (await session.execute(cm_stmt)).scalars().all()
+
+    org_stmt = select(OrganizationMember).where(OrganizationMember.user_id == user_id)
+    if organization_id is not None:
+        org_stmt = org_stmt.where(OrganizationMember.organization_id == organization_id)
+    org_rows = (await session.execute(org_stmt)).scalars().all()
+
     snapshot = {
         "user_id": user.user_id,
         "full_name": user.full_name,
@@ -52,6 +62,19 @@ async def archive_and_anonymize_user(
         "stats_matches": user.stats_matches,
         "stats_mvp": user.stats_mvp,
         "has_multisport_card": bool(getattr(user, "has_multisport_card", False)),
+        "chat_member_pii": {
+            str(cm.chat_id): {
+                "admin_note": getattr(cm, "admin_note", None),
+                "loyalty_card_id": getattr(cm, "loyalty_card_id", None),
+            }
+            for cm in cm_rows
+            if getattr(cm, "admin_note", None) or getattr(cm, "loyalty_card_id", None)
+        },
+        "org_member_emails": {
+            str(om.organization_id): om.work_email
+            for om in org_rows
+            if getattr(om, "work_email", None)
+        },
     }
 
     encrypted_blob = encrypt_secret_envelope(json.dumps(snapshot, ensure_ascii=False))
@@ -68,19 +91,19 @@ async def archive_and_anonymize_user(
     )
     session.add(vault_entry)
 
-    # Anonymize hot User record while keeping all historical relational integrity intact
+    # Anonymize hot User, ChatMember, and OrganizationMember PII while keeping relational integrity
     user.full_name = alias
     user.username = None
     user.is_anonymized = True
 
-    # Anonymize any ChatMember rows for this user
-    cm_stmt = select(ChatMember).where(ChatMember.user_id == user_id)
-    if chat_id is not None:
-        cm_stmt = cm_stmt.where(ChatMember.chat_id == chat_id)
-    cm_rows = (await session.execute(cm_stmt)).scalars().all()
     for cm in cm_rows:
         cm.full_name = alias
         cm.username = None
+        cm.admin_note = None
+        cm.loyalty_card_id = None
+
+    for om in org_rows:
+        om.work_email = None
 
     record_audit_log(
         session,
@@ -137,12 +160,28 @@ async def restore_user_from_vault(
     user.has_multisport_card = bool(snapshot.get("has_multisport_card", False))
     user.is_anonymized = False
 
+    cm_pii = snapshot.get("chat_member_pii") or {}
     cm_rows = (
         await session.execute(select(ChatMember).where(ChatMember.user_id == user_id))
     ).scalars().all()
     for cm in cm_rows:
         cm.full_name = user.full_name
         cm.username = user.username
+        saved_cm = cm_pii.get(str(cm.chat_id))
+        if isinstance(saved_cm, dict):
+            if "admin_note" in saved_cm:
+                cm.admin_note = saved_cm["admin_note"]
+            if "loyalty_card_id" in saved_cm:
+                cm.loyalty_card_id = saved_cm["loyalty_card_id"]
+
+    org_emails = snapshot.get("org_member_emails") or {}
+    if org_emails:
+        org_rows = (
+            await session.execute(select(OrganizationMember).where(OrganizationMember.user_id == user_id))
+        ).scalars().all()
+        for om in org_rows:
+            if str(om.organization_id) in org_emails:
+                om.work_email = org_emails[str(om.organization_id)]
 
     record_audit_log(
         session,
@@ -151,7 +190,7 @@ async def restore_user_from_vault(
         chat_id=chat_id,
         target_type="user",
         target_id=user_id,
-        payload={"restored_name": user.full_name},
+        payload={"status": "restored"},
     )
 
     await session.flush()

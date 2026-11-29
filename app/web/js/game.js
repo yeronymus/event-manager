@@ -162,7 +162,7 @@ function formatCurrencyUnit(code, lang) {
     return upper;
 }
 
-window.toggleQrPlatba = function() {
+window.toggleQrPlatba = async function() {
     qrExpanded = !qrExpanded;
     const panel = document.getElementById('qr-platba-panel');
     const btn = document.getElementById('btn-toggle-qr');
@@ -171,7 +171,18 @@ window.toggleQrPlatba = function() {
     if (panel) panel.style.display = qrExpanded ? 'block' : 'none';
     if (btn) btn.innerText = qrExpanded ? t('btn_hide_qr') : t('btn_show_qr');
     if (qrExpanded && img && !img.getAttribute('src') && gameId) {
-        img.src = `/api/v1/billing/games/${encodeURIComponent(gameId)}/qr.svg`;
+        try {
+            const initData = tg ? tg.initData : '';
+            const res = await fetch(`/api/v1/billing/games/${encodeURIComponent(gameId)}/qr.svg`, {
+                headers: { 'Authorization': `tma ${initData}` }
+            });
+            if (res.ok) {
+                const blob = await res.blob();
+                img.src = URL.createObjectURL(blob);
+            }
+        } catch (e) {
+            console.warn('QR fetch failed:', e);
+        }
     }
 };
 

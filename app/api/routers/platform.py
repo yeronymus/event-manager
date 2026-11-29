@@ -6,6 +6,7 @@ from fastapi.responses import Response
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.auth import get_user_from_header, verify_tenant_membership
 from app.config import settings
 from app.core.domain.sport_presets import list_sport_presets
 from app.core.domain.tenant_policy import (
@@ -95,31 +96,6 @@ async def get_tenant_public_rules(
     ).upper()
 
     contacts_list = list(policy.organizer_contacts)
-    if not contacts_list and chat is not None:
-        from app.db.models import ChatAdmin, User
-
-        admin_res = await session.execute(
-            select(User)
-            .join(ChatAdmin, ChatAdmin.user_id == User.user_id)
-            .where(ChatAdmin.chat_id == chat.chat_id)
-            .order_by(User.full_name.asc())
-        )
-        for admin_u in admin_res.scalars().all():
-            handle = f"@{admin_u.username}" if admin_u.username else ""
-            url = (
-                f"https://t.me/{admin_u.username}"
-                if admin_u.username
-                else f"tg://user?id={admin_u.user_id}"
-            )
-            contacts_list.append(
-                OrganizerContact(
-                    role="Admin",
-                    name=admin_u.full_name or admin_u.username or f"Admin {admin_u.user_id}",
-                    handle=handle,
-                    url=url,
-                )
-            )
-
     if not contacts_list and (settings.support_contact or "").strip():
         contacts_list = [
             OrganizerContact(
@@ -171,12 +147,15 @@ async def get_tenant_public_rules(
 @router.get("/billing/games/{game_id}/spayd")
 async def get_game_spayd_summary(
     game_id: int,
+    user_id: int = Depends(get_user_from_header),
     session: AsyncSession = Depends(get_session),
 ):
     """Returns billing mode, IBAN, and Czech QR Platba SPAYD 1.0 payload for a match."""
     game = await session.get(Game, game_id)
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
+    if game.chat_id is not None:
+        await verify_tenant_membership(game.chat_id, user_id, session=session)
     chat = await _find_chat_tolerant(session, game.chat_id) if game.chat_id else None
     summary = resolve_game_billing(game, chat=chat)
     return asdict(summary)
@@ -185,12 +164,15 @@ async def get_game_spayd_summary(
 @router.get("/billing/games/{game_id}/qr.svg")
 async def get_game_spayd_qr_svg(
     game_id: int,
+    user_id: int = Depends(get_user_from_header),
     session: AsyncSession = Depends(get_session),
 ):
     """Generates a crisp offline SVG QR code for Czech QR Platba (`SPAYD 1.0`) without external APIs."""
     game = await session.get(Game, game_id)
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
+    if game.chat_id is not None:
+        await verify_tenant_membership(game.chat_id, user_id, session=session)
     chat = await _find_chat_tolerant(session, game.chat_id) if game.chat_id else None
     summary = resolve_game_billing(game, chat=chat)
     if not summary.spayd_payload:

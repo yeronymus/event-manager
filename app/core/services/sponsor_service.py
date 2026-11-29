@@ -45,15 +45,25 @@ def _load_raw_sponsors() -> Dict[str, Any]:
 
 
 def _to_config(raw: Dict[str, Any]) -> SponsorConfig:
+    from app.config import settings
+
     assets = raw.get("assets") or {}
+    recipient_id = raw.get("recipient_telegram_id")
+    if recipient_id is None and settings.sponsor_recipient_telegram_id is not None:
+        recipient_id = settings.sponsor_recipient_telegram_id
+
+    raw_chat_ids = raw.get("chat_ids") or []
+    if not raw_chat_ids and settings.sponsor_chat_ids:
+        raw_chat_ids = settings.sponsor_chat_ids
+
     return SponsorConfig(
         id=str(raw["id"]),
         name=str(raw["name"]),
         instagram_url=str(raw.get("instagram_url") or ""),
         registration_url=str(raw.get("registration_url") or ""),
-        recipient_telegram_id=raw.get("recipient_telegram_id"),
+        recipient_telegram_id=recipient_id,
         recipient_username=raw.get("recipient_username"),
-        chat_ids=[int(cid) for cid in (raw.get("chat_ids") or [])],
+        chat_ids=[int(cid) for cid in raw_chat_ids],
         is_default=bool(raw.get("is_default", False)),
         reward_type=str(raw.get("reward_type") or "free_coffee"),
         logo_url=str(assets.get("logo") or ""),

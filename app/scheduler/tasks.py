@@ -677,3 +677,51 @@ async def check_unopened_voting_task():
                     await send_voting_message(g.id)
                 except Exception as e:
                     logger.error(f"check_unopened_voting_task failed for game {g.id}: {e}")
+
+
+async def enforce_data_retention_policy(session=None) -> dict[str, int]:
+    """
+    GDPR Art. 5(1)(e) Storage Limitation sweep:
+    Purges stale left/kicked ChatMember rows and old AdBannerEvent telemetry
+    according to each tenant's `TenantPolicy.data_retention_months`.
+    """
+    from datetime import timezone
+    from sqlalchemy import delete
+    from app.core.domain.tenant_policy import resolve_tenant_policy
+    from app.db.models import AdBannerEvent, ChatMember
+
+    async def _run(s) -> dict[str, int]:
+        chats = (await s.execute(select(Chat))).scalars().all()
+        now_utc = datetime.now(timezone.utc)
+        purged_members = 0
+        purged_events = 0
+
+        for chat in chats:
+            policy = resolve_tenant_policy(chat)
+            cutoff = now_utc - timedelta(days=int(policy.data_retention_months) * 30)
+
+            res_cm = await s.execute(
+                delete(ChatMember).where(
+                    ChatMember.chat_id == chat.chat_id,
+                    ChatMember.status.in_(["left", "kicked"]),
+                    ChatMember.last_seen_at < cutoff,
+                )
+            )
+            purged_members += int(res_cm.rowcount or 0)
+
+            res_ev = await s.execute(
+                delete(AdBannerEvent).where(
+                    AdBannerEvent.chat_id == chat.chat_id,
+                    AdBannerEvent.created_at < cutoff,
+                )
+            )
+            purged_events += int(res_ev.rowcount or 0)
+
+        await s.commit()
+        return {"purged_members": purged_members, "purged_events": purged_events}
+
+    if session is not None:
+        return await _run(session)
+
+    async with async_session_maker() as own_session:
+        return await _run(own_session)

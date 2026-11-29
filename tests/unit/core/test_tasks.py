@@ -142,7 +142,7 @@ async def test_calculate_mvp_with_runners_up_en(mock_bot, mock_session_maker):
     session.add = MagicMock()
     session.scalar = AsyncMock(return_value=None)
     game = Game(id=4, chat_id=-1004, status=GameStatus.FINISHED, voting_message_id=555)
-    chat = Chat(chat_id=-1004, title="Perfect Wind Footballers", language=Language.en)
+    chat = Chat(chat_id=-1004, title="Sample Football Club", language=Language.en)
     session.get.side_effect = lambda model, obj_id: chat if model == Chat else (game if model == Game else None)
 
     # 1. Game query

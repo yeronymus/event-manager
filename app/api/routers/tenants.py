@@ -398,16 +398,21 @@ async def export_group_attendance_csv(
             "billing_mode",
         ]
     )
+    def _safe_csv(val: object) -> object:
+        if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + val
+        return val
+
     for game, signup, user, stats in rows:
         writer.writerow(
             [
                 game.id,
                 getattr(game, "sequence_number", None) or game.id,
                 game.date_time.isoformat() if getattr(game, "date_time", None) else "",
-                clean_location(getattr(game, "location", "")) or "",
+                _safe_csv(clean_location(getattr(game, "location", "")) or ""),
                 user.user_id,
-                user.full_name,
-                user.username or "",
+                _safe_csv(user.full_name),
+                _safe_csv(user.username or ""),
                 signup.status.value if hasattr(signup.status, "value") else str(signup.status),
                 signup.team.value if getattr(signup, "team", None) and hasattr(signup.team, "value") else "",
                 bool(getattr(signup, "is_paid", False)),
