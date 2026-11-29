@@ -186,12 +186,16 @@ async def test_calculate_mvp_with_runners_up_en(mock_bot, mock_session_maker):
     mock_count_res = MagicMock()
     mock_count_res.scalar.return_value = 1
 
+    mock_goals_res = MagicMock()
+    mock_goals_res.all.return_value = []
+
     session.execute.side_effect = [
         mock_game_res,
         mock_count_res,
         mock_signups_res,
         mock_votes_res,
         mock_users_res,
+        mock_goals_res,
         mock_stat_res,
         mock_stat_res,
         mock_stat_res,
@@ -267,12 +271,16 @@ async def test_calculate_mvp_with_runners_up_ru(mock_bot, mock_session_maker):
         User: (u101 if uid == 101 else (u201 if uid == 201 else None))
     }.get(model)
 
+    mock_goals_res = MagicMock()
+    mock_goals_res.all.return_value = []
+
     session.execute.side_effect = [
         mock_game_res,
         mock_count_res,
         mock_signups_res,
         mock_votes_res,
         mock_users_res,
+        mock_goals_res,
         mock_stat_res,
         mock_stat_res,
         mock_stat_res,
@@ -297,3 +305,28 @@ async def test_calculate_mvp_with_runners_up_ru(mock_bot, mock_session_maker):
     assert "Алексей Второй — 3 голоса" in call_text
     assert "Дмитрий Третий — 1 голос" in call_text
     assert "Петр Лучший" in call_text
+
+
+def test_mvp_tiebreaker_votes_then_goals_then_alphabetical():
+    from app.core.domain.mvp import rank_team_mvp_candidates, select_team_mvp_winner
+
+    # Match #26 Team A scenario — 4 players tied at 2 votes, Zhanibek has 2 goals -> wins
+    votes = {1: 2, 2: 2, 3: 2, 4: 2, 5: 1}
+    goals = {1: 0, 2: 2, 3: 0, 4: 0, 5: 3}
+    names = {
+        1: "Dias August",
+        2: "Zhanibek Xenbek",
+        3: "Adok",
+        4: "Ali Ashyr",
+        5: "Nurkabyl Sharipbay",
+    }
+    assert select_team_mvp_winner(votes, goals, names) == 2
+    ranked = rank_team_mvp_candidates(votes, goals, names)
+    assert ranked[0] == (2, 2)
+    assert len(ranked) == 5
+
+    # Votes and goals both tied -> alphabetical by full_name
+    votes2 = {10: 3, 20: 3}
+    goals2 = {10: 1, 20: 1}
+    names2 = {10: "Zhanibek", 20: "Adok"}
+    assert select_team_mvp_winner(votes2, goals2, names2) == 20

@@ -222,7 +222,8 @@ async def calculate_mvp(game_id: int):
         if any(s[1] == Team.C for s in active_signups):
             teams_in_game.append(Team.C)
 
-        from app.db.models import Vote
+        from app.core.domain.mvp import rank_team_mvp_candidates
+        from app.db.models import GameStats, Vote
 
         votes_res = await session.execute(
             select(Vote.vote_team, Vote.target_id, func.count(Vote.id))
@@ -230,9 +231,29 @@ async def calculate_mvp(game_id: int):
             .group_by(Vote.vote_team, Vote.target_id)
         )
         votes_by_team = {Team.A: {}, Team.B: {}, Team.C: {}}
+        all_voted_ids = set()
         for v_team, target_id, count in votes_res.all():
             if v_team in votes_by_team:
                 votes_by_team[v_team][target_id] = count
+                all_voted_ids.add(target_id)
+
+        user_names = {}
+        goals_by_uid = {}
+        if all_voted_ids:
+            u_res = await session.execute(
+                select(User.user_id, User.full_name).where(
+                    User.user_id.in_(all_voted_ids)
+                )
+            )
+            user_names = {row[0]: row[1] for row in u_res.all()}
+
+            gs_res = await session.execute(
+                select(GameStats.user_id, GameStats.goals).where(
+                    GameStats.game_id == game_id,
+                    GameStats.user_id.in_(all_voted_ids),
+                )
+            )
+            goals_by_uid = {row[0]: int(row[1] or 0) for row in gs_res.all()}
 
         mvp_ids_by_team = {}
         runners_up_by_team = {}
@@ -240,38 +261,15 @@ async def calculate_mvp(game_id: int):
 
         for team in teams_in_game:
             team_votes = votes_by_team.get(team, {})
-            if not team_votes:
+            ranked = rank_team_mvp_candidates(team_votes, goals_by_uid, user_names)
+            if not ranked:
                 mvp_ids_by_team[team] = []
                 runners_up_by_team[team] = []
                 continue
-            sorted_candidates = sorted(
-                team_votes.items(), key=lambda x: x[1], reverse=True
-            )
-            max_v = sorted_candidates[0][1] if sorted_candidates else 0
-            if max_v > 0:
-                top_players = [uid for uid, c in sorted_candidates if c == max_v]
-                mvp_ids_by_team[team] = [(uid, max_v) for uid in top_players]
-                for uid in top_players:
-                    all_mvp_ids.add(uid)
-                runners = [
-                    (uid, c) for uid, c in sorted_candidates if c < max_v and c > 0
-                ]
-                runners_up_by_team[team] = runners
-            else:
-                mvp_ids_by_team[team] = []
-                runners_up_by_team[team] = []
-
-        all_candidate_ids = {
-            uid for team_list in mvp_ids_by_team.values() for uid, _ in team_list
-        } | {uid for r_list in runners_up_by_team.values() for uid, _ in r_list}
-        user_names = {}
-        if all_candidate_ids:
-            u_res = await session.execute(
-                select(User.user_id, User.full_name).where(
-                    User.user_id.in_(all_candidate_ids)
-                )
-            )
-            user_names = {row[0]: row[1] for row in u_res.all()}
+            winner_uid, winner_votes = ranked[0]
+            mvp_ids_by_team[team] = [(winner_uid, winner_votes)]
+            all_mvp_ids.add(winner_uid)
+            runners_up_by_team[team] = ranked[1:]
 
         announcement = t(
             "mvp_results_announcement_header", locale=chat_lang, game_num=game_num

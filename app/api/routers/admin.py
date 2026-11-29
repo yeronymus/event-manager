@@ -359,8 +359,9 @@ async def admin_publish_teams(
 
 
 async def _get_mvp_winners_from_votes(session: AsyncSession, game_id: int) -> set[int]:
-    """Helper to compute MVP winners per team from cast votes."""
-    from app.db.models import Team, Vote
+    """Helper to compute 1 MVP winner per team from cast votes (votes -> goals -> name)."""
+    from app.core.domain.mvp import select_team_mvp_winner
+    from app.db.models import GameStats, Team, Vote
 
     signups_res = await session.execute(
         select(Signup.team).where(
@@ -375,18 +376,32 @@ async def _get_mvp_winners_from_votes(session: AsyncSession, game_id: int) -> se
         .group_by(Vote.vote_team, Vote.target_id)
     )
     votes_by_team = {}
+    all_uids = set()
     for v_team, target_id, count in votes_res.all():
         votes_by_team.setdefault(v_team, {})[target_id] = count
+        all_uids.add(target_id)
+
+    names_by_uid = {}
+    goals_by_uid = {}
+    if all_uids:
+        u_res = await session.execute(
+            select(User.user_id, User.full_name).where(User.user_id.in_(all_uids))
+        )
+        names_by_uid = {row[0]: row[1] for row in u_res.all()}
+        gs_res = await session.execute(
+            select(GameStats.user_id, GameStats.goals).where(
+                GameStats.game_id == game_id, GameStats.user_id.in_(all_uids)
+            )
+        )
+        goals_by_uid = {row[0]: int(row[1] or 0) for row in gs_res.all()}
 
     mvp_ids = set()
     for team in active_teams:
-        team_votes = votes_by_team.get(team, {})
-        if team_votes:
-            max_v = max(team_votes.values())
-            if max_v > 0:
-                for uid, c in team_votes.items():
-                    if c == max_v:
-                        mvp_ids.add(uid)
+        winner = select_team_mvp_winner(
+            votes_by_team.get(team, {}), goals_by_uid, names_by_uid
+        )
+        if winner is not None:
+            mvp_ids.add(winner)
     return mvp_ids
 
 
@@ -498,8 +513,6 @@ async def finish_game(
             mvp_ids.add(data.mvp_team_b)
         if data.mvp_team_c:
             mvp_ids.add(data.mvp_team_c)
-        if not mvp_ids:
-            mvp_ids = await _get_mvp_winners_from_votes(session, data.game_id)
 
         dto = FinishGameDTO(
             game_id=data.game_id,
