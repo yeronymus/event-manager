@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Регистрация</title>
+    <title data-i18n="reg_title">Create Profile</title>
     <script src="https://telegram.org/js/telegram-web-app.js"></script>
     <link rel="stylesheet" href="/web/css/style.css?v=1.3.0">
     <style>
@@ -68,18 +68,19 @@
     </div>
 
     <div class="register-container">
-        <h1 style="font-size: 28px; margin-bottom: 8px;">Создание профиля</h1>
-        <p class="subtitle" style="margin-bottom: 32px;">Заполни данные, чтобы начать играть.</p>
+        <h1 style="font-size: 28px; margin-bottom: 8px;" data-i18n="reg_heading">Create Profile</h1>
+        <p class="subtitle" style="margin-bottom: 32px;" data-i18n="reg_subtitle">Fill in your details to join events.</p>
 
         <div class="card" style="margin: 0; margin-bottom: 32px;">
             <div class="input-group">
-                <label class="input-label">Имя и Фамилия (Латинницей)</label>
-                <input type="text" id="full-name" placeholder="E.g. David Beckham">
+                <label class="input-label" data-i18n="reg_name_label">Full Name (Latin)</label>
+                <input type="text" id="full-name" placeholder="e.g. Alex Novak">
             </div>
 
             <div class="input-group" id="primary-pos-group">
-                <label class="input-label">Основная позиция / Роль</label>
+                <label class="input-label" data-i18n="reg_role_label">Primary Role / Position</label>
                 <div class="position-grid" id="primary-pos-grid">
+                    <button class="pos-btn" onclick="setPos('PARTICIPANT')">PARTICIPANT</button>
                     <button class="pos-btn" onclick="setPos('GK')">GK</button>
                     <button class="pos-btn" onclick="setPos('CB')">CB</button>
                     <button class="pos-btn" onclick="setPos('LB')">LB</button>
@@ -110,13 +111,14 @@
             </div>
         </div>
 
-        <p style="font-size: 12px; color: var(--hint-color); line-height: 1.4; margin: 0 0 12px 0; text-align: center;">
-            Регистрируясь, вы соглашаетесь на обработку имени, Telegram ID и игровой статистики для организации матчей (GDPR Art. 6). Вы можете выгрузить или анонимизировать свои данные в профиле в любой момент.
+        <p style="font-size: 12px; color: var(--hint-color); line-height: 1.4; margin: 0 0 12px 0; text-align: center;" data-i18n="reg_privacy_notice">
+            By registering, you consent to processing your display name, Telegram ID, and event activity for organizing events (GDPR Art. 6). You can export or anonymize your profile anytime.
         </p>
 
-        <button class="submit-btn" id="submit-btn">Готово!</button>
+        <button class="submit-btn" id="submit-btn" data-i18n="reg_submit">Complete</button>
     </div>
 
-    <script src="/web/js/register.js?v=1.3.0"></script>
+    <script src="/web/js/i18n.js?v=2.3.0"></script>
+    <script src="/web/js/register.js?v=1.4.0"></script>
 </body>
 </html>

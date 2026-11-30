@@ -95,7 +95,7 @@ def get_sponsor_for_chat(chat_id: Optional[int] = None) -> Optional[SponsorConfi
     for cfg in configs:
         if cfg.is_default:
             return cfg
-    return configs[0] if configs else None
+    return None
 
 
 def get_localized_banner_fields(sponsor: SponsorConfig, lang: str = "en") -> Dict[str, str]:

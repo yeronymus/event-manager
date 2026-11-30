@@ -11,7 +11,7 @@ from app.core.i18n import t
 from app.core.repositories.signup_repository import SignupRepository
 from app.core.services.audit import record_audit_log
 from app.core.services.game_numbering import get_group_game_number
-from app.core.timezone import format_prague_dt
+from app.core.timezone import format_tenant_dt
 from app.db.database import get_session
 from app.db.models import Chat, Game, Signup, User
 
@@ -104,7 +104,7 @@ async def notify_player_payment(
     currency = (getattr(chat, "currency", None) if isinstance(chat, Chat) else None) or "CZK"
 
     game_num = await get_group_game_number(session, game)
-    date_str = format_prague_dt(game.date_time)
+    date_str = format_tenant_dt(game.date_time, tz_name=getattr(chat, "timezone", None) if isinstance(chat, Chat) else None)
     pay_info = game.payment_info or ""
 
     fallback_pay = t("pm_payment_reminder_no_details", locale=notif_lang)
@@ -196,7 +196,7 @@ async def notify_all_unpaid_pm(
     currency = (getattr(chat, "currency", None) if isinstance(chat, Chat) else None) or "CZK"
 
     game_num = await get_group_game_number(session, game)
-    date_str = format_prague_dt(game.date_time)
+    date_str = format_tenant_dt(game.date_time, tz_name=getattr(chat, "timezone", None) if isinstance(chat, Chat) else None)
     pay_info = game.payment_info or ""
     now_str = datetime.datetime.now().strftime("%H:%M")
 
@@ -308,7 +308,7 @@ async def notify_group_unpaid(
 
     chat_lang = await resolve_chat_language(session, game.chat_id)
     game_num = await get_group_game_number(session, game)
-    date_str = format_prague_dt(game.date_time)
+    date_str = format_tenant_dt(game.date_time, tz_name=getattr(chat, "timezone", None) if isinstance(chat, Chat) else None)
     pay_info = game.payment_info or ""
 
     guest_label = t("debtor_guest_label", locale=chat_lang)

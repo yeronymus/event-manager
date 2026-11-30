@@ -40,7 +40,7 @@ class DbSessionMiddleware(BaseMiddleware):
             if tg_user and not getattr(tg_user, "is_bot", False):
                 try:
                     db_user = await session.get(User, tg_user.id)
-                    if db_user:
+                    if db_user and not getattr(db_user, "is_anonymized", False):
                         changed = False
                         current_username = tg_user.username
                         current_full_name = tg_user.full_name

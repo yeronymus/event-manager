@@ -18,6 +18,7 @@ from app.core.domain.tenant_policy import (
 from app.core.i18n import catalog, normalize_locale_code
 from app.core.services.billing import resolve_game_billing
 from app.core.services.qr_svg import render_qr_svg
+from app.core.services.saas import assert_chat_feature_enabled
 from app.db.database import get_session
 from app.db.models import Chat, Game
 
@@ -156,6 +157,10 @@ async def get_game_spayd_summary(
         raise HTTPException(status_code=404, detail="Game not found")
     if game.chat_id is not None:
         await verify_tenant_membership(game.chat_id, user_id, session=session)
+        try:
+            await assert_chat_feature_enabled(session, game.chat_id, "spayd_qr")
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
     chat = await _find_chat_tolerant(session, game.chat_id) if game.chat_id else None
     summary = resolve_game_billing(game, chat=chat)
     return asdict(summary)
@@ -173,6 +178,10 @@ async def get_game_spayd_qr_svg(
         raise HTTPException(status_code=404, detail="Game not found")
     if game.chat_id is not None:
         await verify_tenant_membership(game.chat_id, user_id, session=session)
+        try:
+            await assert_chat_feature_enabled(session, game.chat_id, "spayd_qr")
+        except PermissionError as e:
+            raise HTTPException(status_code=403, detail=str(e))
     chat = await _find_chat_tolerant(session, game.chat_id) if game.chat_id else None
     summary = resolve_game_billing(game, chat=chat)
     if not summary.spayd_payload:

@@ -581,6 +581,21 @@ async def get_my_history(
 ):
     from sqlalchemy.orm import selectinload
 
+    chat_ids = _resolve_chat_ids(chat_id) if chat_id else []
+    where_clauses = [
+        or_(
+            Signup.id.isnot(None),
+            GameStats.id.isnot(None),
+            RatingHistory.id.isnot(None),
+        ),
+        or_(
+            Game.status == GameStatus.FINISHED,
+            Game.score_a.isnot(None),
+        ),
+    ]
+    if chat_ids:
+        where_clauses.append(Game.chat_id.in_(chat_ids))
+
     games_res = await session.execute(
         select(Game)
         .outerjoin(Chat, Game.chat_id == Chat.chat_id)
@@ -591,17 +606,7 @@ async def get_my_history(
             (RatingHistory.game_id == Game.id) & (RatingHistory.user_id == user_id),
         )
         .options(selectinload(Game.chat))
-        .where(
-            or_(
-                Signup.id.isnot(None),
-                GameStats.id.isnot(None),
-                RatingHistory.id.isnot(None),
-            ),
-            or_(
-                Game.status == GameStatus.FINISHED,
-                Game.score_a.isnot(None),
-            ),
-        )
+        .where(*where_clauses)
         .distinct()
         .order_by(desc(Game.date_time))
     )

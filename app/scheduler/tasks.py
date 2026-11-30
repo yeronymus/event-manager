@@ -566,7 +566,7 @@ async def send_pre_game_reminder_task(game_id: int):
             return
 
         from app.bot.utils import resolve_chat_language
-        from app.core.timezone import format_prague_dt
+        from app.core.timezone import format_tenant_dt
         from app.bot.i18n import t
         from app.db.models import Signup, User, SignupStatus
         from app.api.routers.dashboard import clean_location
@@ -602,9 +602,11 @@ async def send_pre_game_reminder_task(game_id: int):
 
         mentions_text = "\n".join(mentions)
 
-        kickoff_time = format_prague_dt(game.date_time, "%H:%M")
+        chat_obj = await session.get(Chat, game.chat_id)
+        chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
+        kickoff_time = format_tenant_dt(game.date_time, "%H:%M", tz_name=chat_tz)
         warmup_dt = game.date_time - timedelta(minutes=20)
-        warmup_time = format_prague_dt(warmup_dt, "%H:%M")
+        warmup_time = format_tenant_dt(warmup_dt, "%H:%M", tz_name=chat_tz)
 
         reminder_text = t(
             "pre_game_reminder_t3h",

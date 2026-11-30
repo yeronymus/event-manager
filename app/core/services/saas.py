@@ -107,6 +107,29 @@ def check_feature_enabled(org_or_tier: Any, feature: str) -> bool:
     return bool(caps.get("features", {}).get(feature, False))
 
 
+async def assert_chat_feature_enabled(
+    session: AsyncSession,
+    chat_id: int,
+    feature: str,
+) -> None:
+    """
+    Enforces SaaS PlanTier feature gating when a Chat belongs to an Organization.
+    Raises PermissionError if the organization's plan tier disables the requested feature.
+    """
+    chat = await session.get(Chat, chat_id)
+    org_id = getattr(chat, "organization_id", None) if isinstance(chat, Chat) else None
+    if not org_id:
+        return
+    org = await session.get(Organization, org_id)
+    if not org:
+        return
+    if not check_feature_enabled(org, feature):
+        tier = resolve_plan_tier(org.plan_tier).value
+        raise PermissionError(
+            f"Feature '{feature}' requires a higher SaaS plan tier (current: '{tier}')."
+        )
+
+
 async def assert_can_create_event(
     session: AsyncSession,
     chat_id: int,
@@ -190,6 +213,11 @@ def check_tenant_rate_limit(
     Noisy Neighbor exhaustion during peak tournament/event registration bursts.
     """
     now = now_ts if now_ts is not None else time.monotonic()
+    if len(_TOKEN_BUCKETS) > 1000:
+        stale_keys = [k for k, b in _TOKEN_BUCKETS.items() if now - b["last"] > 300.0]
+        for k in stale_keys:
+            _TOKEN_BUCKETS.pop(k, None)
+
     capacity = float(max(1, limit_rps))
     bucket = _TOKEN_BUCKETS.get(tenant_key)
 

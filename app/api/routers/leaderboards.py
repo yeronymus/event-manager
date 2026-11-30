@@ -10,9 +10,9 @@ from app.api.auth import get_user_from_header
 from app.core.repositories.disciplinary_repository import DisciplinaryRepository
 from app.core.repositories.stats_repository import StatsRepository
 from app.core.services.game_numbering import clean_location, get_group_game_number
-from app.core.timezone import format_prague_dt, to_prague_dt
+from app.core.timezone import format_tenant_dt, to_tenant_dt
 from app.db.database import get_session
-from app.db.models import ChatMember, Game, GameStats, PlayerCard, PlayerProfile, Signup, SignupStatus, User
+from app.db.models import Chat, ChatMember, Game, GameStats, PlayerCard, PlayerProfile, Signup, SignupStatus, User
 
 router = APIRouter(tags=["dashboard-leaderboards"])
 
@@ -192,7 +192,9 @@ async def get_group_analytics(
     res = await session.execute(stmt)
     rows = res.all()
 
-    now_prague = to_prague_dt(now_utc)
+    chat_obj = await session.get(Chat, chat_id)
+    chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
+    now_local = to_tenant_dt(now_utc, tz_name=chat_tz)
     players_out = []
     core_count = 0
     dormant_count = 0
@@ -212,11 +214,11 @@ async def get_group_analytics(
         last_dt = r.last_game_date
         days_ago = None
         if last_dt:
-            last_dt_prague = to_prague_dt(last_dt)
-            days_ago = (now_prague.date() - last_dt_prague.date()).days
+            last_dt_prague = to_tenant_dt(last_dt, tz_name=chat_tz)
+            days_ago = (now_local.date() - last_dt_prague.date()).days
         elif r.created_at:
-            created_prague = to_prague_dt(r.created_at)
-            days_ago = (now_prague.date() - created_prague.date()).days
+            created_prague = to_tenant_dt(r.created_at, tz_name=chat_tz)
+            days_ago = (now_local.date() - created_prague.date()).days
 
         recent_4w = int(r.games_last_4w or 0)
         total_g = int(r.games_played or 0)
@@ -258,7 +260,7 @@ async def get_group_analytics(
                 total_lates=tot_lates,
                 late_percentage=late_pct,
                 games_last_4_weeks=recent_4w,
-                last_game_date=format_prague_dt(last_dt, "%d.%m.%Y") if last_dt else None,
+                last_game_date=format_tenant_dt(last_dt, "%d.%m.%Y", tz_name=chat_tz) if last_dt else None,
                 days_since_last_game=days_ago,
                 is_core=is_core,
                 is_dormant=is_dormant,
@@ -388,6 +390,9 @@ async def get_group_player_detail(
         chat_id, target_user_id, limit=10
     )
 
+    chat_obj = await session.get(Chat, chat_id)
+    chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
+
     recent_matches = []
     for g, gs, s in history_rows:
         g_num = await get_group_game_number(session, g)
@@ -395,7 +400,7 @@ async def get_group_player_detail(
             PlayerHistoryGameOut(
                 game_id=g.id,
                 game_number=g_num,
-                date=format_prague_dt(g.date_time, "%d.%m.%Y"),
+                date=format_tenant_dt(g.date_time, "%d.%m.%Y", tz_name=chat_tz),
                 location=clean_location(g.location),
                 status=g.status.value,
                 goals=gs.goals if gs else 0,

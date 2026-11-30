@@ -156,10 +156,13 @@ class GameLifecycleService:
 
         if data.date_time:
             if game.date_time != data.date_time:
-                from app.core.timezone import format_prague_dt
+                from app.core.timezone import format_tenant_dt
+                from app.db.models import Chat
 
-                old_str = format_prague_dt(game.date_time, "%d.%m %H:%M")
-                new_str = format_prague_dt(data.date_time, "%d.%m %H:%M")
+                chat_obj = await self.session.get(Chat, game.chat_id)
+                chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
+                old_str = format_tenant_dt(game.date_time, "%d.%m %H:%M", tz_name=chat_tz)
+                new_str = format_tenant_dt(data.date_time, "%d.%m %H:%M", tz_name=chat_tz)
                 if old_str != new_str:
                     changes.append(f"📅 Date: {old_str} -> {new_str}")
 

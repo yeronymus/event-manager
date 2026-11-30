@@ -22,6 +22,7 @@ from app.core.services.billing import calculate_hybrid_settlement, resolve_game_
 from app.core.services.game_numbering import clean_location, get_group_game_number
 from app.core.services.saas import (
     assert_can_create_event,
+    assert_chat_feature_enabled,
     encrypt_secret_envelope,
     get_org_capabilities,
     resolve_plan_tier,
@@ -355,6 +356,10 @@ async def export_group_attendance_csv(
     from app.db.models import GameStats, User
 
     await _dash().check_admin_rights(chat_id, user_id, session=session)
+    try:
+        await assert_chat_feature_enabled(session, chat_id, "b2b_export")
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     chat = await session.get(Chat, chat_id)
     currency = (getattr(chat, "currency", None) if chat else None) or "CZK"
     billing_mode = resolve_billing_mode(getattr(chat, "billing_mode", None) if chat else None).value

@@ -11,6 +11,40 @@ class BalanceBucket(str, enum.Enum):
     FWD = "FWD"
 
 
+_STANDARD_AND_GENERIC_ROLES = {
+    "GK",
+    "LB",
+    "CB",
+    "RB",
+    "LWB",
+    "RWB",
+    "DEF",
+    "CDM",
+    "CM",
+    "CAM",
+    "LM",
+    "RM",
+    "MID",
+    "LW",
+    "RW",
+    "FWD",
+    "ST",
+    "CF",
+    "SUB",
+    "PARTICIPANT",
+    "PLAYER",
+    "MEMBER",
+}
+
+
+def _is_custom_non_football_role(pos: Any) -> Optional[str]:
+    """Returns uppercase role name if `pos` is a specialized non-football role (e.g. DRIVER, GUIDE)."""
+    val = (pos.value if hasattr(pos, "value") else str(pos or "")).strip().upper()
+    if val and val not in _STANDARD_AND_GENERIC_ROLES:
+        return val
+    return None
+
+
 def get_bucket_for_position_str(pos_str: str) -> BalanceBucket:
     """Maps a position string to a balance bucket."""
     mapping = {
@@ -124,6 +158,8 @@ def _optimize_same_bucket_2opt(
                         if p_b.id in locked:
                             continue
                         if get_bucket_for_position(p_b.position) != bucket_a:
+                            continue
+                        if _is_custom_non_football_role(p_a.position) != _is_custom_non_football_role(p_b.position):
                             continue
                         if p_a.rating == p_b.rating:
                             continue
@@ -247,6 +283,23 @@ class RoleBasedBalancingStrategy(BalancingStrategy):
         rem_gks = [
             p for p in pool if get_bucket_for_position(p.position) == BalanceBucket.GK
         ]
+
+        # Distribute custom non-football roles (e.g., DRIVER, GUIDE, SPEAKER) evenly across groups
+        custom_role_groups: dict[str, List[Player]] = {}
+        for p in pool:
+            c_role = _is_custom_non_football_role(p.position)
+            if c_role:
+                custom_role_groups.setdefault(c_role, []).append(p)
+        for role_key in sorted(custom_role_groups.keys()):
+            role_players = custom_role_groups[role_key]
+            distribute_list(role_players)
+            for rp in role_players:
+                pool.remove(rp)
+
+        rem_mids = [p for p in rem_mids if p in pool]
+        rem_fwds = [p for p in rem_fwds if p in pool]
+        rem_defs = [p for p in rem_defs if p in pool]
+        rem_gks = [p for p in rem_gks if p in pool]
 
         distribute_list(rem_mids)
         distribute_list(rem_fwds)

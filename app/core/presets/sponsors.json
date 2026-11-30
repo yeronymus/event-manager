@@ -1,5 +1,5 @@
 {
-  "default_sponsor_id": "21coffee",
+  "default_sponsor_id": null,
   "sponsors": {
     "21coffee": {
       "id": "21coffee",
@@ -9,7 +9,7 @@
       "recipient_telegram_id": null,
       "recipient_username": null,
       "chat_ids": [],
-      "is_default": true,
+      "is_default": false,
       "reward_type": "free_coffee",
       "assets": {
         "logo": "/web/assets/sponsors/21coffee_logo.jpg",

@@ -11,7 +11,7 @@ from app.api.auth import get_user_from_header
 from app.core.i18n import normalize_locale_code, t
 from app.core.repositories.disciplinary_repository import DisciplinaryRepository
 from app.core.services.audit import record_audit_log
-from app.core.timezone import format_prague_dt
+from app.core.timezone import format_tenant_dt
 from app.db.database import get_session
 from app.db.models import Chat, User
 
@@ -83,8 +83,8 @@ async def issue_player_card(
     try:
         from app.bot.instance import bot
 
-        exp_prague = format_prague_dt(card.expires_at, "%d.%m.%Y")
-        group_title = chat.title or "Football Group"
+        exp_prague = format_tenant_dt(card.expires_at, "%d.%m.%Y", tz_name=getattr(chat, "timezone", None))
+        group_title = chat.title or "Event Group"
         is_red = card_type == "RED"
 
         target_lang = normalize_locale_code(

@@ -25,7 +25,10 @@ async def test_get_random_ad_no_ads(_mock_sponsor):
 
 @pytest.mark.asyncio
 @patch("random.choices")
-async def test_get_random_ad_success(mock_choices):
+async def test_get_random_ad_success(mock_choices, monkeypatch):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "sponsor_chat_ids", [-100999888777])
     session = AsyncMock()
     session.add = MagicMock()
     ad1 = AdBanner(
@@ -84,7 +87,11 @@ async def test_record_ad_click_increments_metrics():
 
 
 @pytest.mark.asyncio
-async def test_sponsor_service_bondus_onboarding_and_owner_english_notification():
+async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(monkeypatch):
+    from app.config import settings
+
+    assert get_sponsor_for_chat(-100555444) is None
+    monkeypatch.setattr(settings, "sponsor_chat_ids", [-100999888777])
     sponsor = get_sponsor_for_chat(-100999888777)
     assert sponsor is not None
     assert sponsor.id == "21coffee"

@@ -281,10 +281,13 @@ async def on_player_left(event: PlayerLeftEvent):
                 loc_str = ""
                 if game:
                     from app.bot.utils import get_group_game_number
-                    from app.core.timezone import format_prague_dt
+                    from app.core.timezone import format_tenant_dt
+                    from app.db.models import Chat
 
+                    chat_obj = await session.get(Chat, game.chat_id)
+                    chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
                     game_num = await get_group_game_number(session, game)
-                    date_str = format_prague_dt(game.date_time)
+                    date_str = format_tenant_dt(game.date_time, tz_name=chat_tz)
                     loc_str = game.location or ""
 
                 from app.bot.i18n import t

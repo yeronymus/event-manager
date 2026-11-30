@@ -9,7 +9,15 @@ const chatId = urlParams.get('chat_id');
 const gameId = urlParams.get('game_id');
 
 async function initRegistrationPreset() {
-    if (!chatId || !tg || !tg.initData) return;
+    if (!chatId) {
+        selectedPos = 'PARTICIPANT';
+        const primaryWrap = document.getElementById('primary-pos-group');
+        const altWrap = document.getElementById('alt-pos-group');
+        if (primaryWrap) primaryWrap.style.display = 'none';
+        if (altWrap) altWrap.style.display = 'none';
+        return;
+    }
+    if (!tg || !tg.initData) return;
     try {
         const res = await fetch('/api/chats', {
             headers: { 'Authorization': `tma ${tg.initData}` }

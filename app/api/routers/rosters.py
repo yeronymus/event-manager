@@ -17,10 +17,10 @@ from app.core.repositories.vote_repository import VoteRepository
 from app.core.services.audit import record_audit_log
 from app.core.services.game_numbering import clean_location, get_group_game_number
 from app.core.services.roster import PlayerLeftEvent, RosterService
-from app.core.timezone import format_prague_dt
+from app.core.timezone import format_tenant_dt
 from app.core.uow import UnitOfWork
 from app.db.database import async_session_maker, get_session
-from app.db.models import Game, Position, Signup, SignupStatus, User
+from app.db.models import Chat, Game, Position, Signup, SignupStatus, User
 
 logger = logging.getLogger(__name__)
 
@@ -334,7 +334,9 @@ async def update_player_status(
                     p_lang = getattr(u, "language", "en")
                     p_lang = p_lang.value if hasattr(p_lang, "value") else str(p_lang)
                     game_num = await get_group_game_number(s_bg, g)
-                    date_str = format_prague_dt(g.date_time)
+                    chat_obj = await s_bg.get(Chat, g.chat_id)
+                    chat_tz = getattr(chat_obj, "timezone", None) if isinstance(chat_obj, Chat) else None
+                    date_str = format_tenant_dt(g.date_time, tz_name=chat_tz)
                     text = t(
                         "promoted_by_admin",
                         locale=p_lang,
