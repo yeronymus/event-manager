@@ -17,11 +17,14 @@
     padding: 0;
 }
 
+html,
 body {
     font-family: 'Outfit', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--bg-color);
     color: var(--text-main);
     overflow: hidden;
+    max-width: 100vw;
+    overflow-x: hidden;
     /* Subtle gradient background */
     background: radial-gradient(circle at top right, #1e1b4b, #0f172a);
     height: 100vh;
@@ -34,6 +37,7 @@ body {
     width: 100%;
     max-width: 800px;
     margin: 0 auto;
+    overflow-x: hidden;
 }
 
 .groups-list {
@@ -80,6 +84,8 @@ body {
     flex: 1;
     position: relative;
     overflow: hidden;
+    width: 100%;
+    max-width: 100%;
 }
 
 .view-section {
@@ -87,9 +93,11 @@ body {
     top: 0;
     left: 0;
     width: 100%;
+    max-width: 100%;
     height: 100%;
     display: flex;
     flex-direction: column;
+    overflow-x: hidden;
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.3s ease, transform 0.3s ease;
@@ -173,6 +181,8 @@ body {
 .content-scroll {
     flex: 1;
     overflow-y: auto;
+    overflow-x: hidden;
+    width: 100%;
     padding: 24px;
 }
 
@@ -657,10 +667,18 @@ body {
     padding: 4px;
     border-radius: 12px;
     border: 1px solid var(--border-color);
+    max-width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.group-nav-tabs::-webkit-scrollbar {
+    display: none;
 }
 
 .group-tab-btn {
-    flex: 1;
+    flex: 1 0 auto;
     background: transparent;
     border: none;
     color: var(--text-muted);
@@ -675,6 +693,7 @@ body {
     align-items: center;
     justify-content: center;
     gap: 6px;
+    white-space: nowrap;
 }
 
 .group-tab-btn.active {
@@ -689,6 +708,8 @@ body {
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
     margin-bottom: 16px;
+    min-width: 0;
+    max-width: 100%;
 }
 
 .kpi-card {
@@ -699,6 +720,8 @@ body {
     text-align: center;
     cursor: pointer;
     transition: all 0.2s ease;
+    min-width: 0;
+    overflow: hidden;
 }
 
 .kpi-card:hover, .kpi-card.active {
@@ -799,11 +822,13 @@ body {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    gap: 8px;
     padding: 10px 12px;
     background: rgba(255, 255, 255, 0.03);
     border: 1px solid var(--border-color);
     border-radius: 12px;
     margin-bottom: 8px;
+    overflow: hidden;
     transition: background 0.15s;
 }
 
@@ -815,7 +840,9 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
+    flex: 1;
     min-width: 0;
+    overflow: hidden;
 }
 
 .community-pos-badge {
@@ -1086,4 +1113,28 @@ body {
     background: transparent;
     border-color: var(--border-color, rgba(255, 255, 255, 0.1));
     color: var(--text-muted);
+}
+
+@media (max-width: 600px) {
+    .glass-header {
+        padding: 14px 12px;
+    }
+
+    .content-scroll {
+        padding: 12px;
+    }
+
+    .group-tab-btn {
+        flex: 0 0 auto;
+        padding: 7px 10px;
+        font-size: 0.78rem;
+    }
+
+    .kpi-value {
+        font-size: 1.15rem;
+    }
+
+    .kpi-label {
+        font-size: 0.62rem;
+    }
 }
