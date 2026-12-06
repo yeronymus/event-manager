@@ -552,5 +552,17 @@
   "mvp_coffee_ask_name": "✏️ Напиши в ответ точное <b>Имя и Фамилию</b>, которые указаны на твоей карте лояльности 21 Coffee:",
   "mvp_coffee_saved_and_notified": "✅ Готово! Имя карты <code>{loyalty_name}</code> сохранено.\nМы уже отправили заявку владельцу <b>{sponsor_name}</b> на начисление бесплатного кофе!",
   "mvp_coffee_already_linked_notified": "🏆☕ <b>Ты снова MVP матча #{game_num}!</b>\nМы уже автоматически отправили заявку в <b>{sponsor_name}</b> на начисление бесплатного кофе на твоё имя (<code>{loyalty_name}</code>).",
-  "btn_copy_dm_text": "Скопировать текст ЛС"
+  "btn_copy_dm_text": "Скопировать текст ЛС",
+  "tab_group_logs": "Логи бота",
+  "bot_logs_title": "Логи сообщений бота",
+  "bot_logs_desc": "Живая лента ЛС игрокам, постов в группы, файлов и ошибок доставки",
+  "bot_logs_search_ph": "Поиск по имени, @username, тексту или файлу...",
+  "bot_logs_chip_all": "Все",
+  "bot_logs_chip_dm": "Личка (DM)",
+  "bot_logs_chip_posts": "Посты",
+  "bot_logs_chip_failed": "Ошибки",
+  "bot_logs_chip_files": "Файлы",
+  "bot_logs_empty": "Исходящих сообщений пока нет.",
+  "bot_logs_load_more": "Загрузить ещё",
+  "btn_view_bot_logs": "Сообщения бота"
 }

@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     # Runtime Environment & Dev Sandbox Guardrails
     app_env: Literal["production", "staging", "local_dev", "test"] = "production"
     debug: bool = False
+    log_format: Literal["text", "json"] = "text"
     dev_auth_bypass: bool = False
     dev_user_id: int = 9990001
 

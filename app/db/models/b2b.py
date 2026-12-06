@@ -90,3 +90,27 @@ class ShadowIdentityVault(Base):
     archived_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
 
+class BotOutboundLog(Base):
+    """
+    Audit trail for outbound Telegram Bot API messages (DMs, group posts, files, edits).
+    Captured transparently via aiogram Client Session Middleware for admin inspection.
+    """
+
+    __tablename__ = "bot_outbound_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    target_chat_id = Column(BigInteger, nullable=False, index=True)
+    direction = Column(String(16), nullable=False, index=True)  # "dm" | "group_post"
+    method = Column(String(48), nullable=False, index=True)
+    content_type = Column(String(24), nullable=False)
+    file_name = Column(String(255), nullable=True)
+    text_preview = Column(Text, nullable=True)
+    status = Column(String(16), nullable=False, index=True)  # "sent" | "failed"
+    error_detail = Column(Text, nullable=True)
+    telegram_message_id = Column(BigInteger, nullable=True)
+    request_id = Column(String(64), nullable=True, index=True)
+    duration_ms = Column(Integer, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False, index=True)
+
+
+

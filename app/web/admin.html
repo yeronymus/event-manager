@@ -59,6 +59,9 @@
                         <button class="group-tab-btn" id="tab-group-inventory" onclick="switchGroupTab('inventory')">
                             🎒 <span data-i18n="tab_group_inventory">Inventory</span>
                         </button>
+                        <button class="group-tab-btn" id="tab-group-logs" onclick="switchGroupTab('logs')">
+                            📨 <span data-i18n="tab_group_logs">Bot Logs</span>
+                        </button>
                         <button class="group-tab-btn" id="tab-group-settings" onclick="switchGroupTab('settings')">
                             ⚙️ <span data-i18n="tab_group_settings">Settings</span>
                         </button>
@@ -208,6 +211,60 @@
                         <!-- Items List -->
                         <div id="inventory-items-list" style="margin-top:16px;">
                             <div class="loading-spinner"></div>
+                        </div>
+                    </div>
+
+                    <!-- Outbound Bot Audit Logs View (mobile-friendly cards) -->
+                    <div id="group-logs-container" class="hidden">
+                        <div class="inventory-header" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; flex-wrap:wrap; gap:10px;">
+                            <div>
+                                <h3 style="margin:0; font-size:1.15rem;" data-i18n="bot_logs_title">Bot Outbound Logs</h3>
+                                <p style="margin:2px 0 0 0; font-size:0.8rem; color:var(--text-muted);" data-i18n="bot_logs_desc">Live feed of DMs, group posts, files, and Telegram delivery errors</p>
+                            </div>
+                            <div style="display:flex; gap:6px; align-items:center;">
+                                <button type="button" id="btn-bot-logs-scope" class="community-chip hidden" onclick="toggleBotLogsScope()" style="padding:6px 10px; font-size:0.76rem;">
+                                    🌐 <span>All Chats</span>
+                                </button>
+                                <button type="button" class="action-btn outline" onclick="loadGroupBotLogs(currentGroupId, true)" style="padding:6px 12px; font-size:0.8rem;">
+                                    🔄
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="bot-logs-player-banner" class="hidden" style="background: rgba(56, 189, 248, 0.12); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                            <span id="bot-logs-player-banner-text" style="font-size: 0.82rem; font-weight: 600;"></span>
+                            <button type="button" class="action-btn outline" onclick="clearBotLogsPlayerFilter()" style="padding: 2px 8px; font-size: 0.78rem;">✕</button>
+                        </div>
+
+                        <div class="community-filter-bar">
+                            <div class="community-search-box">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+                                <input type="text" id="bot-logs-search-input" placeholder="Search player, @username, text, or file..." data-i18n-ph="bot_logs_search_ph" oninput="onBotLogsSearchInput()">
+                            </div>
+                            <div class="community-chips">
+                                <button class="community-chip active" id="chip-log-all" onclick="filterBotLogs('all')">
+                                    <span data-i18n="bot_logs_chip_all">All</span>
+                                </button>
+                                <button class="community-chip" id="chip-log-dm" onclick="filterBotLogs('dm')">
+                                    ✉️ <span data-i18n="bot_logs_chip_dm">DM</span>
+                                </button>
+                                <button class="community-chip" id="chip-log-posts" onclick="filterBotLogs('posts')">
+                                    📢 <span data-i18n="bot_logs_chip_posts">Posts</span>
+                                </button>
+                                <button class="community-chip" id="chip-log-failed" onclick="filterBotLogs('failed')">
+                                    ❌ <span data-i18n="bot_logs_chip_failed">Failed</span>
+                                </button>
+                                <button class="community-chip" id="chip-log-files" onclick="filterBotLogs('files')">
+                                    📎 <span data-i18n="bot_logs_chip_files">Files</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div id="bot-logs-list" style="margin-top:12px;">
+                            <div class="loading-spinner"></div>
+                        </div>
+                        <div style="text-align:center; margin-top:12px;">
+                            <button type="button" id="bot-logs-load-more" class="action-btn outline hidden" onclick="loadMoreBotLogs()" style="padding:8px 18px; font-size:0.82rem;" data-i18n="bot_logs_load_more">Load more</button>
                         </div>
                     </div>
 
@@ -504,6 +561,9 @@
                 <button type="button" id="modal-btn-coffee" class="action-btn outline" onclick="issueManualCoffeeReward()" style="font-size: 0.78rem; padding: 7px 11px; border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; background: rgba(245, 158, 11, 0.1);">
                     ☕ <span data-i18n="btn_issue_coffee">Give MVP Coffee</span>
                 </button>
+                <button type="button" id="modal-btn-bot-logs" class="action-btn outline" onclick="openPlayerBotLogsFromModal()" style="font-size: 0.78rem; padding: 7px 11px; border-color: rgba(56, 189, 248, 0.45); color: #38bdf8; background: rgba(56, 189, 248, 0.1);">
+                    📨 <span data-i18n="btn_view_bot_logs">Bot Messages</span>
+                </button>
                 <button type="button" id="modal-btn-kick" class="action-btn outline" onclick="kickPlayerFromModal()" style="font-size: 0.78rem; padding: 7px 11px; border-color: rgba(239, 68, 68, 0.45); color: #f87171; background: rgba(239, 68, 68, 0.1);">
                     👢 <span data-i18n="btn_kick_group">Kick from Group</span>
                 </button>
@@ -641,5 +701,6 @@
 <script src="js/admin/admin-community.js?v=1.0.2"></script>
 <script src="js/admin/admin-sponsors.js?v=1.0.1"></script>
 <script src="js/admin/admin-inventory.js?v=1.0.0"></script>
+<script src="js/admin/admin-logs.js?v=1.0.0"></script>
 </body>
 </html>

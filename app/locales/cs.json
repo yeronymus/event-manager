@@ -552,5 +552,17 @@
   "mvp_coffee_ask_name": "✏️ Napiš prosím přesné <b>Jméno a Příjmení</b>, které máš na své věrnostní kartě 21 Coffee:",
   "mvp_coffee_saved_and_notified": "✅ Uloženo! Jméno karty <code>{loyalty_name}</code> je propojeno.\nOdeslali jsme zprávu do <b>{sponsor_name}</b> k připsání kávy zdarma!",
   "mvp_coffee_already_linked_notified": "🏆☕ <b>MVP zápasu #{game_num}!</b>\nAutomaticky jsme odeslali požadavek do <b>{sponsor_name}</b> na připsání kávy zdarma na jméno <code>{loyalty_name}</code>.",
-  "btn_copy_dm_text": "Kopírovat text SZ"
+  "btn_copy_dm_text": "Kopírovat text SZ",
+  "tab_group_logs": "Logy bota",
+  "bot_logs_title": "Logy odchozích zpráv bota",
+  "bot_logs_desc": "Živý přehled soukromých zpráv, příspěvků do skupin, souborů a chyb doručení",
+  "bot_logs_search_ph": "Hledat hráče, @username, text nebo soubor...",
+  "bot_logs_chip_all": "Vše",
+  "bot_logs_chip_dm": "SZ (DM)",
+  "bot_logs_chip_posts": "Příspěvky",
+  "bot_logs_chip_failed": "Chyby",
+  "bot_logs_chip_files": "Soubory",
+  "bot_logs_empty": "Zatím nebyly zaznamenány žádné zprávy.",
+  "bot_logs_load_more": "Načíst další",
+  "btn_view_bot_logs": "Zprávy bota"
 }

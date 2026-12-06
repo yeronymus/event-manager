@@ -25,6 +25,16 @@ spec:
         app.kubernetes.io/component: api
         app.kubernetes.io/part-of: sports-manager
     spec:
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: sports-manager-api
+                topologyKey: kubernetes.io/hostname
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -42,6 +52,8 @@ spec:
           env:
             - name: APP_ENV
               value: "production"
+            - name: LOG_FORMAT
+              value: "json"
             - name: PROBE_MODE
               value: "api"
             - name: RUN_MIGRATIONS
@@ -71,6 +83,12 @@ spec:
             limits:
               cpu: "1000m"
               memory: "512Mi"
+          startupProbe:
+            httpGet:
+              path: /health/live
+              port: http
+            periodSeconds: 5
+            failureThreshold: 12
           readinessProbe:
             httpGet:
               path: /health/ready
@@ -116,6 +134,7 @@ spec:
         app.kubernetes.io/component: worker
         app.kubernetes.io/part-of: sports-manager
     spec:
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -128,6 +147,8 @@ spec:
           env:
             - name: APP_ENV
               value: "production"
+            - name: LOG_FORMAT
+              value: "json"
             - name: PROBE_MODE
               value: "worker"
             - name: RUN_MIGRATIONS

@@ -15,6 +15,7 @@ from app.db.models.sponsor import AdBanner, AdBannerEvent, MvpRewardClaim
 from app.db.models.game import Game, GameStats, InventoryItem, Signup, Vote
 from app.db.models.b2b import (
     AuditLog,
+    BotOutboundLog,
     Organization,
     OrganizationMember,
     ShadowIdentityVault,
@@ -46,6 +47,7 @@ __all__ = [
     "GameStats",
     "InventoryItem",
     "AuditLog",
+    "BotOutboundLog",
     "Organization",
     "OrganizationMember",
     "ShadowIdentityVault",

@@ -1,21 +1,19 @@
 import logging
-import sys
 from aiogram import Dispatcher, types
 from app.config import settings
+from app.core.logging_config import configure_logging
 from app.bot.middlewares import DbSessionMiddleware, InstanceAccessMiddleware, TenantMiddleware
 
-# Configure logging
-logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    stream=sys.stdout
-)
+configure_logging(settings.log_format, level=logging.DEBUG if settings.debug else logging.INFO)
 
 from aiogram.fsm.storage.redis import RedisStorage
 from app.bot.listeners import setup_listeners
 
 
 from app.bot.instance import bot
+from app.bot.outbound_logger import install_outbound_audit_middleware
+
+install_outbound_audit_middleware(bot)
 
 # Initialize Storage (Redis)
 storage = RedisStorage.from_url(

@@ -176,16 +176,20 @@ function switchGroupTab(tab) {
     const commEl = document.getElementById('group-community-container');
     const settEl = document.getElementById('group-settings-container');
     const invEl = document.getElementById('group-inventory-container');
+    const logsEl = document.getElementById('group-logs-container');
     
     if (gamesEl) gamesEl.classList.toggle('hidden', tab !== 'games');
     if (commEl) commEl.classList.toggle('hidden', tab !== 'community');
     if (settEl) settEl.classList.toggle('hidden', tab !== 'settings');
     if (invEl) invEl.classList.toggle('hidden', tab !== 'inventory');
+    if (logsEl) logsEl.classList.toggle('hidden', tab !== 'logs');
     
     if (tab === 'community' && currentGroupId) {
         loadGroupCommunity(currentGroupId);
     } else if (tab === 'inventory' && currentGroupId) {
         loadGroupInventory(currentGroupId);
+    } else if (tab === 'logs' && currentGroupId && typeof loadGroupBotLogs === 'function') {
+        loadGroupBotLogs(currentGroupId, true);
     }
 }
 

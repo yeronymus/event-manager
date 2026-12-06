@@ -552,5 +552,17 @@
   "mvp_coffee_ask_name": "✏️ Please reply with the exact <b>Name and Surname</b> written on your 21 Coffee loyalty card (as registered in Bondus):",
   "mvp_coffee_saved_and_notified": "✅ Saved! Your loyalty card name <code>{loyalty_name}</code> is linked.\nWe have notified <b>{sponsor_name}</b> to credit your <b>1 Free Coffee</b>!",
   "mvp_coffee_already_linked_notified": "🏆☕ <b>Match #{game_num} MVP!</b>\nWe have automatically notified <b>{sponsor_name}</b> to credit <b>1 Free Coffee</b> to your loyalty card (<code>{loyalty_name}</code>).",
-  "btn_copy_dm_text": "Copy DM Text"
+  "btn_copy_dm_text": "Copy DM Text",
+  "tab_group_logs": "Bot Logs",
+  "bot_logs_title": "Bot Outbound Logs",
+  "bot_logs_desc": "Live feed of DMs, group posts, files, and Telegram delivery errors",
+  "bot_logs_search_ph": "Search player, @username, text, or file...",
+  "bot_logs_chip_all": "All",
+  "bot_logs_chip_dm": "DM",
+  "bot_logs_chip_posts": "Posts",
+  "bot_logs_chip_failed": "Failed",
+  "bot_logs_chip_files": "Files",
+  "bot_logs_empty": "No outbound messages recorded yet.",
+  "bot_logs_load_more": "Load more",
+  "btn_view_bot_logs": "Bot Messages"
 }

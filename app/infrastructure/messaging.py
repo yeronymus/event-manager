@@ -16,10 +16,12 @@ from app.core.events import deserialize_event, event_bus
 logger = logging.getLogger(__name__)
 
 STREAM_NAME = "domain_events_stream"
+DLQ_STREAM_NAME = "domain_events_dlq"
 GROUP_NAME = "platform_consumer_group"
 CONSUMER_NAME = f"consumer-{socket.gethostname()}-{os.getpid()}"
 STREAM_MAXLEN = 10000
 STALE_IDLE_MS = 30000  # 30 seconds before unacknowledged PEL entries are reclaimed
+MAX_DELIVERY_RETRIES = 3
 
 
 def get_dynamic_consumer_name() -> str:
@@ -91,6 +93,7 @@ class MessageConsumer:
         self._max_dedup_size = max_dedup_size
         self._processed_order: Deque[str] = deque()
         self._processed_set: Set[str] = set()
+        self._retry_counts: dict[str, int] = {}
 
     def _get_client(self) -> aioredis.Redis:
         if self._client is None:
@@ -160,8 +163,42 @@ class MessageConsumer:
         if self._mark_processed(dedup_key):
             topic = payload.get("topic", "")
             data_str = payload.get("data", "{}")
-            data = json.loads(data_str) if isinstance(data_str, str) else dict(data_str)
-            await self.process_event(topic, data)
+            try:
+                data = json.loads(data_str) if isinstance(data_str, str) else dict(data_str)
+                await self.process_event(topic, data)
+                self._retry_counts.pop(dedup_key, None)
+            except Exception as exc:
+                self._processed_set.discard(dedup_key)
+                attempts = self._retry_counts.get(dedup_key, 0) + 1
+                self._retry_counts[dedup_key] = attempts
+                if attempts < MAX_DELIVERY_RETRIES:
+                    logger.warning(
+                        f"Stream event failed (attempt {attempts}/{MAX_DELIVERY_RETRIES}, "
+                        f"leaving unacked for retry): dedup_key={dedup_key} err={exc}"
+                    )
+                    return
+
+                logger.error(
+                    f"Stream event exceeded retries ({attempts}), moving to {DLQ_STREAM_NAME}: "
+                    f"dedup_key={dedup_key} err={exc}"
+                )
+                self._retry_counts.pop(dedup_key, None)
+                try:
+                    await client.xadd(
+                        DLQ_STREAM_NAME,
+                        {
+                            "event_id": str(dedup_key),
+                            "original_msg_id": str(msg_id),
+                            "topic": str(topic),
+                            "data": data_str if isinstance(data_str, str) else json.dumps(data_str),
+                            "error": str(exc)[:500],
+                            "attempts": str(attempts),
+                        },
+                        maxlen=2000,
+                        approximate=True,
+                    )
+                except Exception as dlq_exc:
+                    logger.error(f"Failed to push event {dedup_key} to DLQ: {dlq_exc}")
         else:
             logger.debug(f"Skipped duplicate stream event dedup_key={dedup_key}")
         await client.xack(STREAM_NAME, GROUP_NAME, msg_id)

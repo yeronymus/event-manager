@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 import hmac
 import logging
 from typing import Optional
+import uuid
 
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,9 +15,11 @@ from sqlalchemy import text
 from app.api.routers import admin, ads, dashboard, games, inventory, live, nss, platform, users, voting
 from app.bot.instance import bot
 from app.bot.main import dp, start_bot, stop_bot
+from app.bot.outbound_logger import install_outbound_audit_middleware
 from app.config import settings
+from app.core.logging_config import configure_logging, request_id_var
 
-logging.basicConfig(level=logging.INFO)
+configure_logging(settings.log_format, level=logging.DEBUG if settings.debug else logging.INFO)
 logger = logging.getLogger(__name__)
 
 _enable_api_docs = settings.debug or settings.app_env != "production"
@@ -25,6 +28,7 @@ _enable_api_docs = settings.debug or settings.app_env != "production"
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     try:
+        install_outbound_audit_middleware(bot)
         if settings.run_migrations:
             from app.db.database import init_models
 
@@ -135,28 +139,38 @@ _STATIC_ASSET_EXTS = (
 
 @app.middleware("http")
 async def add_no_cache_and_rate_limit(request: Request, call_next):
-    if request.url.path.startswith("/api/"):
-        from app.core.services.saas import check_tenant_rate_limit
+    req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:12]
+    req_token = request_id_var.set(req_id)
+    try:
+        if request.url.path.startswith("/api/"):
+            from app.core.services.saas import check_tenant_rate_limit
 
-        tenant_key = (
-            request.headers.get("X-Tenant-Id")
-            or request.query_params.get("chat_id")
-            or (request.client.host if request.client else "global")
-        )
-        if not check_tenant_rate_limit(f"api:{tenant_key}", limit_rps=120):
-            return JSONResponse(status_code=429, content={"detail": "Tenant rate limit exceeded"})
+            tenant_key = (
+                request.headers.get("X-Tenant-Id")
+                or request.query_params.get("chat_id")
+                or (request.client.host if request.client else "global")
+            )
+            if not check_tenant_rate_limit(f"api:{tenant_key}", limit_rps=120):
+                resp_429 = JSONResponse(
+                    status_code=429, content={"detail": "Tenant rate limit exceeded"}
+                )
+                resp_429.headers["X-Request-ID"] = req_id
+                return resp_429
 
-    response = await call_next(request)
-    if request.url.path.startswith("/web"):
-        path_lower = request.url.path.lower()
-        if path_lower.endswith(_STATIC_ASSET_EXTS):
-            # Static JS/CSS/images use ?v=... cache-busting query params and can be cached aggressively
-            response.headers["Cache-Control"] = "public, max-age=604800"
-        else:
-            response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
-            response.headers["Pragma"] = "no-cache"
-            response.headers["Expires"] = "0"
-    return response
+        response = await call_next(request)
+        if request.url.path.startswith("/web"):
+            path_lower = request.url.path.lower()
+            if path_lower.endswith(_STATIC_ASSET_EXTS):
+                # Static JS/CSS/images use ?v=... cache-busting query params and can be cached aggressively
+                response.headers["Cache-Control"] = "public, max-age=604800"
+            else:
+                response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+                response.headers["Pragma"] = "no-cache"
+                response.headers["Expires"] = "0"
+        response.headers["X-Request-ID"] = req_id
+        return response
+    finally:
+        request_id_var.reset(req_token)
 
 
 _allowed_origins = ["https://t.me", "https://web.telegram.org", settings.webapp_url]

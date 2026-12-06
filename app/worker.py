@@ -1,22 +1,21 @@
 import asyncio
 import logging
 import pathlib
+import signal
 import sys
 import time
 from app.bot.instance import bot
 from app.bot.main import start_bot, stop_bot
+from app.bot.outbound_logger import install_outbound_audit_middleware
 from app.config import settings
+from app.core.logging_config import configure_logging
 from app.db.database import init_models
 from app.infrastructure.messaging import consumer as msg_consumer
 from app.scheduler.main import start_scheduler, stop_scheduler
 
 HEARTBEAT_PATH = pathlib.Path("/tmp/worker_heartbeat")
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    stream=sys.stdout,
-)
+configure_logging(settings.log_format, level=logging.DEBUG if settings.debug else logging.INFO)
 logger = logging.getLogger("worker")
 
 
@@ -45,12 +44,16 @@ async def _scheduler_tick(sched):
 async def main():
     logger.info("Starting background worker...")
     _write_heartbeat()
+    install_outbound_audit_middleware(bot)
 
-    try:
-        await init_models()
-    except Exception as e:
-        logger.error(f"Failed to run database migrations: {e}", exc_info=True)
-        sys.exit(1)
+    if settings.run_migrations:
+        try:
+            await init_models()
+        except Exception as e:
+            logger.error(f"Failed to run database migrations: {e}", exc_info=True)
+            sys.exit(1)
+    else:
+        logger.info("Skipping migrations in worker (RUN_MIGRATIONS=False).")
 
     logger.info("Starting scheduler...")
     await start_scheduler(paused=False)
@@ -82,8 +85,16 @@ async def main():
     _write_heartbeat()
     logger.info("Worker is fully started and running.")
 
+    stop_event = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            loop.add_signal_handler(sig, stop_event.set)
+        except (NotImplementedError, RuntimeError):
+            pass
+
     try:
-        await asyncio.Event().wait()
+        await stop_event.wait()
     except (asyncio.CancelledError, KeyboardInterrupt):
         logger.info("Shutdown signal received. Shutting down worker...")
     finally:
