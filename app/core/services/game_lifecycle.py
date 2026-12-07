@@ -218,22 +218,20 @@ class GameLifecycleService:
         if not game:
             raise ValueError("Game not found")
 
-        existing_voted_mvps: set[int] = set()
-        if game.status != GameStatus.FINISHED:
-            prev_mvp_res = await self.session.execute(
-                select(GameStats.user_id).where(
-                    GameStats.game_id == game.id,
-                    GameStats.is_mvp == True,
-                )
+        prev_mvp_res = await self.session.execute(
+            select(GameStats.user_id).where(
+                GameStats.game_id == game.id,
+                GameStats.is_mvp == True,
             )
-            existing_voted_mvps = set(prev_mvp_res.scalars().all())
-            if existing_voted_mvps:
-                await self.session.execute(
-                    delete(GameStats).where(GameStats.game_id == game.id)
-                )
+        )
+        existing_voted_mvps: set[int] = set(prev_mvp_res.scalars().all())
 
         if game.status == GameStatus.FINISHED:
             await self.stats.revert_stats(game.id)
+            await self.session.execute(
+                delete(GameStats).where(GameStats.game_id == game.id)
+            )
+        elif existing_voted_mvps:
             await self.session.execute(
                 delete(GameStats).where(GameStats.game_id == game.id)
             )

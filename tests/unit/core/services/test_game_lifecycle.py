@@ -106,4 +106,87 @@ async def test_lifecycle_flow(session):
     
     await session.refresh(u1)
     # assert u1.rating == 115 
-    print(f"U1 Rating: {u1.rating}") 
+    print(f"U1 Rating: {u1.rating}")
+
+
+@pytest.mark.asyncio
+async def test_finish_game_preserves_voted_mvps_on_active_and_refinish(session):
+    from datetime import timezone
+    from unittest.mock import MagicMock
+    from sqlalchemy import select
+    from app.api.routers.admin import _build_finish_announcement
+    from app.db.models import Chat, Game, GameStats, Position, Team
+
+    from app.core.uow import UnitOfWork
+
+    scheduler = MagicMock()
+    stats_service = StatsService(session)
+    service = GameLifecycleService(UnitOfWork(session=session), scheduler, stats_service)
+
+    chat = Chat(chat_id=-100999, title="Test Chat 2")
+    u1 = User(user_id=201, full_name="Voted MVP", player_position=Position.MID)
+    u2 = User(user_id=202, full_name="Scorer", player_position=Position.FWD)
+    session.add_all([chat, u1, u2])
+    await session.commit()
+
+    game = Game(
+        chat_id=-100999,
+        created_by=201,
+        date_time=datetime.now(timezone.utc),
+        location="Arena",
+        max_players=10,
+        status=GameStatus.ACTIVE,
+    )
+    session.add(game)
+    await session.flush()
+    session.add(Signup(game_id=game.id, user_id=201, status=SignupStatus.ACTIVE, team=Team.A))
+    session.add(Signup(game_id=game.id, user_id=202, status=SignupStatus.ACTIVE, team=Team.B))
+    # Simulate MVP already elected by voting before admin finishes the game
+    session.add(GameStats(game_id=game.id, user_id=201, goals=0, is_mvp=True))
+    await session.commit()
+
+    finish_req = GameFinishRequest(
+        game_id=game.id,
+        score_a=5,
+        score_b=4,
+        winner_team=Team.A,
+        player_stats=[PlayerStat(user_id=202, goals=2)],
+        initData="fake",
+    )
+
+    game = await service.finish_game(finish_req)
+    await session.commit()
+
+    mvp_res = await session.execute(
+        select(GameStats.user_id).where(
+            GameStats.game_id == game.id, GameStats.is_mvp == True
+        )
+    )
+    assert set(mvp_res.scalars().all()) == {201}
+
+    # Re-finishing an already FINISHED game without mvp_team_* must preserve voted MVPs
+    finish_req_2 = GameFinishRequest(
+        game_id=game.id,
+        score_a=6,
+        score_b=4,
+        winner_team=Team.A,
+        player_stats=[PlayerStat(user_id=202, goals=3)],
+        initData="fake",
+    )
+    game = await service.finish_game(finish_req_2)
+    await session.commit()
+
+    mvp_res_2 = await session.execute(
+        select(GameStats.user_id).where(
+            GameStats.game_id == game.id, GameStats.is_mvp == True
+        )
+    )
+    persisted_mvps = set(mvp_res_2.scalars().all())
+    assert persisted_mvps == {201}
+
+    text = await _build_finish_announcement(
+        session, game, [], finish_req_2, mvp_ids=persisted_mvps
+    )
+    assert "MVP:</b> Voted MVP" in text
+    assert "Голосование за MVP открыто" not in text
+    assert "MVP voting is open" not in text 

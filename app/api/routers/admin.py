@@ -102,6 +102,7 @@ async def create_game(
         from app.core.services.game_lifecycle import GameLifecycleService
         from app.core.services.stats import StatsService
         from app.core.uow import UnitOfWork
+        from app.db.models import GameStats
         from app.infrastructure.scheduler.service import SchedulerService
 
         dto = CreateGameDTO(
@@ -178,6 +179,7 @@ async def update_game(
         from app.core.services.game_lifecycle import GameLifecycleService
         from app.core.services.stats import StatsService
         from app.core.uow import UnitOfWork
+        from app.db.models import GameStats
         from app.infrastructure.scheduler.service import SchedulerService
 
         dto = UpdateGameDTO(
@@ -504,6 +506,7 @@ async def finish_game(
         from app.core.services.game_lifecycle import GameLifecycleService
         from app.core.services.stats import StatsService
         from app.core.uow import UnitOfWork
+        from app.db.models import GameStats
         from app.infrastructure.scheduler.service import SchedulerService
 
         mvp_ids = set()
@@ -536,9 +539,19 @@ async def finish_game(
             game = await lifecycle.finish_game(dto)
             await uow.commit()
 
-        voting_results = await _get_voting_results(session, game.id) if mvp_ids else []
+        persisted_mvp_res = await session.execute(
+            select(GameStats.user_id).where(
+                GameStats.game_id == game.id,
+                GameStats.is_mvp == True,
+            )
+        )
+        effective_mvp_ids = mvp_ids | set(persisted_mvp_res.scalars().all())
+
+        voting_results = (
+            await _get_voting_results(session, game.id) if effective_mvp_ids else []
+        )
         text = await _build_finish_announcement(
-            session, game, voting_results, data, mvp_ids=mvp_ids
+            session, game, voting_results, data, mvp_ids=effective_mvp_ids
         )
 
         background_tasks.add_task(
