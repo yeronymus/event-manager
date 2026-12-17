@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telegram Demo Sandbox — Event Manager</title>
+    <link rel="stylesheet" href="/web/css/sandbox.css?v=1">
+</head>
+<body data-theme="dark">
+    <div id="tg-toast" class="tg-toast"></div>
+
+    <div class="tg-shell">
+        <!-- LEFT SIDEBAR: PERSONA + CHAT LIST -->
+        <aside class="tg-sidebar">
+            <div class="tg-sidebar-top">
+                <div class="tg-brand-row">
+                    <div class="tg-brand">
+                        <span class="tg-brand-icon">TG</span>
+                        <span id="ui-brand-title">Event Manager</span>
+                    </div>
+                    <div class="tg-top-controls">
+                        <button class="tg-pill-btn active" id="lang-en" onclick="setSandboxLang('en')">EN</button>
+                        <button class="tg-pill-btn" id="lang-cs" onclick="setSandboxLang('cs')">CS</button>
+                        <button class="tg-pill-btn" id="lang-ru" onclick="setSandboxLang('ru')">RU</button>
+                        <button class="tg-pill-btn" id="btn-theme" onclick="toggleTheme()" title="Toggle Light/Dark">☀️</button>
+                    </div>
+                </div>
+
+                <div class="tg-persona-box">
+                    <div class="tg-persona-label">
+                        <span id="ui-acting-as">Acting as</span>
+                        <span id="ui-persona-badge" style="color: var(--tg-link);">Admin</span>
+                    </div>
+                    <select id="persona-select" class="tg-persona-select" onchange="onPersonaChange()"></select>
+                </div>
+
+                <div class="tg-sidebar-actions">
+                    <button class="tg-btn-seed" id="btn-reset-seed" onclick="runScenario('reset-seed', {}, 'seed')">
+                        Reset &amp; Seed
+                    </button>
+                    <a href="/web/showcase.html" class="tg-btn-showcase" id="ui-link-showcase">Showcase</a>
+                </div>
+            </div>
+
+            <div class="tg-chat-list" id="chat-list"></div>
+        </aside>
+
+        <!-- CENTER: TELEGRAM CHAT + DIRECTOR DECK -->
+        <main class="tg-chat-pane">
+            <header class="tg-chat-header">
+                <div class="tg-chat-header-left">
+                    <div class="tg-avatar sm" id="active-chat-avatar" style="background: #3390ec;">PF</div>
+                    <div style="min-width: 0;">
+                        <div class="tg-chat-header-title" id="active-chat-title">Prague Football Club</div>
+                        <div class="tg-chat-header-sub" id="active-chat-sub">20 members • sport preset: football</div>
+                    </div>
+                </div>
+                <div class="tg-chat-header-actions">
+                    <button class="tg-hdr-btn" id="btn-mirror" onclick="toggleMirrorPopover()">
+                        <span id="ui-mirror-btn">Mirror: OFF</span>
+                    </button>
+                    <button class="tg-hdr-btn" onclick="openMiniAppScreen('game.html')" id="ui-open-miniapp">
+                        Open Mini App
+                    </button>
+                </div>
+
+                <div class="tg-mirror-popover" id="mirror-popover">
+                    <strong style="font-size: 13px;" id="ui-mirror-title">Hybrid Real Bot Mirror</strong>
+                    <p style="font-size: 11.5px; color: var(--tg-text-secondary);" id="ui-mirror-desc">
+                        Optionally forward primary football group messages &amp; edits to a real Telegram test group ID.
+                    </p>
+                    <label>
+                        <input type="checkbox" id="mirror-enabled-cb">
+                        <span id="ui-mirror-enable-lbl">Mirror primary group to real Telegram</span>
+                    </label>
+                    <input type="text" id="mirror-chat-input" placeholder="-1001234567890">
+                    <div style="display: flex; justify-content: flex-end; gap: 6px;">
+                        <button class="tg-pill-btn" onclick="toggleMirrorPopover()" id="ui-cancel">Cancel</button>
+                        <button class="tg-pill-btn active" onclick="saveMirrorConfig()" id="ui-save">Save</button>
+                    </div>
+                </div>
+            </header>
+
+            <div class="tg-pinned-bar" id="pinned-bar" style="display: none;" onclick="scrollToPinned()">
+                <div class="tg-pinned-accent"></div>
+                <div style="min-width: 0;">
+                    <div class="tg-pinned-label" id="ui-pinned-lbl">Pinned Message</div>
+                    <div class="tg-pinned-snippet" id="pinned-snippet"></div>
+                </div>
+            </div>
+
+            <div class="tg-messages" id="messages-feed"></div>
+
+            <!-- DIRECTOR SCENARIO DECK -->
+            <section class="tg-director-deck">
+                <div class="tg-director-tabs">
+                    <div class="tg-director-tab-list">
+                        <button class="tg-dir-tab active" data-tab="match" onclick="setDirectorTab('match')" id="tab-dir-match">1. Match Lifecycle</button>
+                        <button class="tg-dir-tab" data-tab="post" onclick="setDirectorTab('post')" id="tab-dir-post">2. MVP &amp; Billing</button>
+                        <button class="tg-dir-tab" data-tab="sec" onclick="setDirectorTab('sec')" id="tab-dir-sec">3. Security &amp; Presets</button>
+                    </div>
+                    <div class="tg-dir-status" id="director-status">Ready</div>
+                </div>
+
+                <div class="tg-director-buttons" id="dir-group-match">
+                    <button class="tg-scn-btn primary" onclick="runScenario('create-match', { chat_id: activeGroupChatId() })" id="scn-create">Create Match</button>
+                    <button class="tg-scn-btn" onclick="runScenario('flash-crowd', { chat_id: activeGroupChatId(), count: 16 })" id="scn-flash">Flash Crowd (16 Joins)</button>
+                    <button class="tg-scn-btn" onclick="runScenario('dropout-promotion', { chat_id: activeGroupChatId() })" id="scn-drop">Dropout &amp; Auto-Promote</button>
+                    <button class="tg-scn-btn" onclick="runScenario('balance-teams', { chat_id: activeGroupChatId() })" id="scn-balance">2-opt Balance Teams</button>
+                </div>
+
+                <div class="tg-director-buttons" id="dir-group-post" style="display: none;">
+                    <button class="tg-scn-btn primary" onclick="runScenario('finish-and-vote', { chat_id: activeGroupChatId() })" id="scn-finish">Finish Match &amp; Open Poll</button>
+                    <button class="tg-scn-btn" onclick="runScenario('simulate-mvp-votes', { chat_id: activeGroupChatId() })" id="scn-votes">Simulate Votes (Tie)</button>
+                    <button class="tg-scn-btn" onclick="runScenario('close-mvp', { chat_id: activeGroupChatId() })" id="scn-close-mvp">Close MVP &amp; Tie-Breaker</button>
+                    <button class="tg-scn-btn" onclick="runScenario('discipline-and-billing', { chat_id: activeGroupChatId() })" id="scn-billing">Billing Split + Card DM</button>
+                </div>
+
+                <div class="tg-director-buttons" id="dir-group-sec" style="display: none;">
+                    <button class="tg-scn-btn primary" onclick="runScenario('security-check', {})" id="scn-sec">Run BOLA + HMAC + GDPR Check</button>
+                    <button class="tg-scn-btn" onclick="switchChat(-990000102)" id="scn-volleyball">Switch to TechCorp (Free)</button>
+                    <button class="tg-scn-btn" onclick="switchChat(-990000103)" id="scn-trip">Switch to Dresden Trip</button>
+                    <button class="tg-scn-btn" onclick="openMiniAppScreen('admin.html')" id="scn-open-admin">Inspect Admin Portal</button>
+                </div>
+            </section>
+
+            <form class="tg-composer" onsubmit="sendComposerMessage(event)">
+                <div class="tg-cmd-chips">
+                    <button type="button" class="tg-cmd-chip" onclick="sendQuickCommand('/start')">/start</button>
+                    <button type="button" class="tg-cmd-chip" onclick="sendQuickCommand('/rules')">/rules</button>
+                    <button type="button" class="tg-cmd-chip" onclick="sendQuickCommand('/help')">/help</button>
+                </div>
+                <input type="text" id="composer-input" placeholder="Write a message or /command as active persona...">
+                <button type="submit" class="tg-send-btn" title="Send">➤</button>
+            </form>
+        </main>
+
+        <!-- RIGHT PANEL: NATIVE MINI APP SHEET & SYSTEM X-RAY -->
+        <aside class="tg-right-pane">
+            <header class="tg-right-header">
+                <div class="tg-right-tabs">
+                    <button class="tg-right-tab active" id="rtab-webapp" onclick="setRightTab('webapp')">Mini App</button>
+                    <button class="tg-right-tab" id="rtab-xray" onclick="setRightTab('xray')">X-Ray Log</button>
+                </div>
+                <button class="tg-pill-btn" onclick="reloadMiniApp()" id="ui-reload-miniapp">Reload</button>
+            </header>
+
+            <div class="tg-webapp-bar" id="webapp-screen-bar">
+                <button class="tg-screen-btn active" data-screen="game.html" onclick="openMiniAppScreen('game.html')" id="scr-game">Match</button>
+                <button class="tg-screen-btn" data-screen="admin.html" onclick="openMiniAppScreen('admin.html')" id="scr-admin">Admin</button>
+                <button class="tg-screen-btn" data-screen="draft.html" onclick="openMiniAppScreen('draft.html')" id="scr-draft">Draft</button>
+                <button class="tg-screen-btn" data-screen="finish.html" onclick="openMiniAppScreen('finish.html')" id="scr-finish">Finish</button>
+                <button class="tg-screen-btn" data-screen="vote.html" onclick="openMiniAppScreen('vote.html')" id="scr-vote">Vote</button>
+                <button class="tg-screen-btn" data-screen="profile.html" onclick="openMiniAppScreen('profile.html')" id="scr-profile">Profile</button>
+                <button class="tg-screen-btn" data-screen="leaderboard.html" onclick="openMiniAppScreen('leaderboard.html')" id="scr-top">Top</button>
+            </div>
+
+            <div class="tg-iframe-wrap" id="webapp-pane">
+                <iframe id="miniapp-frame" title="Telegram Mini App Preview"></iframe>
+            </div>
+
+            <div class="tg-xray-wrap" id="xray-pane"></div>
+        </aside>
+    </div>
+
+    <script src="/web/js/sandbox.js?v=1"></script>
+</body>
+</html>

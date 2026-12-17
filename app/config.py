@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     log_format: Literal["text", "json"] = "text"
     dev_auth_bypass: bool = False
     dev_user_id: int = 9990001
+    demo_sandbox_enabled: bool = False
+    sandbox_mirror_chat_id: Optional[int] = None
 
     # Telegram Bot & Mini App
     bot_token: str
@@ -90,6 +92,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "CRITICAL SECURITY VIOLATION: DEV_AUTH_BYPASS=True is strictly forbidden "
                 f"outside APP_ENV='local_dev' (current APP_ENV='{self.app_env}')."
+            )
+        if self.demo_sandbox_enabled and self.app_env == "production":
+            raise ValueError(
+                "CRITICAL SECURITY VIOLATION: DEMO_SANDBOX_ENABLED=True is strictly forbidden "
+                "in APP_ENV='production'."
             )
         return self
 

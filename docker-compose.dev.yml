@@ -64,6 +64,8 @@ services:
       - RUN_SCHEDULER=False
       - RUN_CONSUMER=False
       - RUN_BOT=False
+      - DEMO_SANDBOX_ENABLED=${DEMO_SANDBOX_ENABLED:-True}
+      - SANDBOX_MIRROR_CHAT_ID=${SANDBOX_MIRROR_CHAT_ID:-}
     volumes:
       - ./app:/app/app
       - ./alembic:/app/alembic
@@ -81,6 +83,8 @@ services:
     environment:
       - APP_ENV=local_dev
       - PROBE_MODE=worker
+      - DEMO_SANDBOX_ENABLED=${DEMO_SANDBOX_ENABLED:-True}
+      - SANDBOX_MIRROR_CHAT_ID=${SANDBOX_MIRROR_CHAT_ID:-}
     volumes:
       - ./app:/app/app
 

@@ -29,6 +29,10 @@ _enable_api_docs = settings.debug or settings.app_env != "production"
 async def lifespan(app_instance: FastAPI):
     try:
         install_outbound_audit_middleware(bot)
+        if settings.demo_sandbox_enabled and settings.app_env != "production":
+            from app.bot.sandbox_middleware import install_sandbox_middleware
+
+            install_sandbox_middleware(bot)
         if settings.run_migrations:
             from app.db.database import init_models
 
@@ -73,18 +77,23 @@ async def lifespan(app_instance: FastAPI):
                 app_instance.state.bg_tasks.append(polling_task)
                 setup_task = asyncio.create_task(safe_start_bot())
                 app_instance.state.bg_tasks.append(setup_task)
-        elif not settings.bot_username or settings.bot_username == "sports_manager_bot":
+        else:
             from app.core.events import event_bus
             from app.infrastructure.messaging import producer
 
             event_bus.set_stream_forwarder(producer.publish_message)
-            try:
-                me = await bot.get_me()
-                if getattr(me, "username", None):
-                    settings.bot_username = me.username
-                    logger.info(f"API container resolved bot username: {settings.bot_username}")
-            except Exception as e:
-                logger.warning(f"API container could not resolve bot username via get_me: {e}")
+            if not settings.bot_username or settings.bot_username == "sports_manager_bot":
+                try:
+                    me = await bot.get_me()
+                    if getattr(me, "username", None):
+                        settings.bot_username = me.username
+                        logger.info(
+                            f"API container resolved bot username: {settings.bot_username}"
+                        )
+                except Exception as e:
+                    logger.warning(
+                        f"API container could not resolve bot username via get_me: {e}"
+                    )
 
         logger.info("Application started successfully")
     except Exception as e:
@@ -204,11 +213,24 @@ app.include_router(inventory.router, prefix="/api/dashboard", tags=["InventoryDa
 if _enable_api_docs:
     app.include_router(nss.router, prefix="/api", tags=["Diagnostics"])
 
+if settings.demo_sandbox_enabled and settings.app_env != "production":
+    from app.api.routers import sandbox
+
+    app.include_router(sandbox.router, prefix="/api/sandbox", tags=["Sandbox"])
+
 
 @app.get("/web", include_in_schema=False)
 @app.get("/web/", include_in_schema=False)
 async def redirect_web_root():
     return RedirectResponse(url="/web/profile.html")
+
+
+if not (settings.demo_sandbox_enabled and settings.app_env != "production"):
+    @app.get("/web/sandbox.html", include_in_schema=False)
+    @app.get("/web/js/sandbox.js", include_in_schema=False)
+    @app.get("/web/css/sandbox.css", include_in_schema=False)
+    async def block_sandbox_static_when_disabled():
+        raise HTTPException(status_code=404, detail="Not found")
 
 
 app.mount("/web", StaticFiles(directory="app/web", html=True), name="web")

@@ -45,6 +45,10 @@ async def main():
     logger.info("Starting background worker...")
     _write_heartbeat()
     install_outbound_audit_middleware(bot)
+    if settings.demo_sandbox_enabled and settings.app_env != "production":
+        from app.bot.sandbox_middleware import install_sandbox_middleware
+
+        install_sandbox_middleware(bot)
 
     if settings.run_migrations:
         try:
