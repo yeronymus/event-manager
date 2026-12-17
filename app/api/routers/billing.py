@@ -73,7 +73,7 @@ async def notify_player_payment(
     now_str = datetime.datetime.now().strftime("%H:%M")
 
     if target_user_id < 0:
-        log_entry = {"status": "guest", "time": now_str, "detail": "Гость (нет Telegram)"}
+        log_entry = {"status": "guest", "time": now_str, "detail": "Guest (no Telegram)"}
         await _dash().cache_service.set(
             f"notify_log:{game_id}:{target_user_id}", log_entry, ttl=86400 * 30
         )
@@ -81,7 +81,7 @@ async def notify_player_payment(
             "status": "ok",
             "delivery": "guest",
             "time": now_str,
-            "detail": "Игрок является гостем.",
+            "detail": "Participant is a guest.",
         }
 
     await session.get(User, target_user_id)
@@ -122,7 +122,7 @@ async def notify_player_payment(
 
     try:
         await bot.send_message(target_user_id, msg, parse_mode="HTML")
-        log_entry = {"status": "delivered", "time": now_str, "detail": "Доставлено в ЛС"}
+        log_entry = {"status": "delivered", "time": now_str, "detail": "Delivered via DM"}
         await _dash().cache_service.set(
             f"notify_log:{game_id}:{target_user_id}", log_entry, ttl=86400 * 30
         )
@@ -236,7 +236,7 @@ async def notify_all_unpaid_pm(
             log_entry = {
                 "status": "delivered",
                 "time": now_str,
-                "detail": "Доставлено в ЛС",
+                "detail": "Delivered via DM",
             }
             await _dash().cache_service.set(
                 f"notify_log:{game_id}:{target_uid}", log_entry, ttl=86400 * 30

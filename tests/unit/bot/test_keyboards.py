@@ -81,9 +81,9 @@ def test_get_multiselect_keyboard_with_selections():
     assert "✅ FWD" in kb.inline_keyboard[4][1].text
     
     # Done button (appended before Back)
-    assert "Готово" in kb.inline_keyboard[5][0].text
+    assert "Done" in kb.inline_keyboard[5][0].text
     assert kb.inline_keyboard[5][0].callback_data == "done_alt_pos"
     
     # Back button
-    assert "Назад" in kb.inline_keyboard[6][0].text
+    assert "Back" in kb.inline_keyboard[6][0].text
     assert kb.inline_keyboard[6][0].callback_data == "back_to_edit_menu"

@@ -99,13 +99,13 @@ function renderInventoryItems() {
         const catLabel = getAdminText(`cat_${it.category.toLowerCase()}`, it.category);
         
         let statusClass = 'inv-status-in-stock';
-        let statusText = getAdminText('status_in_stock', 'В наличии');
+        let statusText = getAdminText('status_in_stock', 'In Stock');
         if (it.status === 'REPLACE_SOON') {
             statusClass = 'inv-status-replace-soon';
-            statusText = getAdminText('status_replace_soon', 'Скоро обновить');
+            statusText = getAdminText('status_replace_soon', 'Replace Soon');
         } else if (it.status === 'URGENT_PURCHASE') {
             statusClass = 'inv-status-urgent-purchase';
-            statusText = getAdminText('status_urgent_purchase', 'Срочно купить');
+            statusText = getAdminText('status_urgent_purchase', 'Urgent Purchase');
         }
         
         // Lifespan & progress bar
@@ -120,7 +120,7 @@ function renderInventoryItems() {
             if (it.days_left !== null && it.days_left < 0) {
                 wearLabel = getAdminText('lbl_expired', { days: Math.abs(it.days_left) });
             } else if (it.days_left !== null) {
-                wearLabel = `${it.days_left} ${getAdminText('lbl_days_left', 'дн. осталось')}`;
+                wearLabel = `${it.days_left} ${getAdminText('lbl_days_left', 'days left')}`;
             }
             const usageText = getAdminText('lbl_days_used', { used: it.days_used || 0, total: it.lifespan_days });
             
@@ -136,12 +136,12 @@ function renderInventoryItems() {
                 </div>
             `;
         } else {
-            progressHtml = `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">⏳ ${getAdminText('lbl_no_lifespan', 'Без ограничения срока')}</div>`;
+            progressHtml = `<div style="font-size:0.75rem; color:var(--text-muted); margin-top:4px;">⏳ ${getAdminText('lbl_no_lifespan', 'No lifespan limit')}</div>`;
         }
         
         // Purchase Date
         const pDateStr = it.purchase_date ? formatAdminDate(it.purchase_date) : '';
-        const pDateHtml = pDateStr ? `<span>📅 ${getAdminText('lbl_purchased_date', 'Куплено')}: <b>${pDateStr}</b></span>` : '';
+        const pDateHtml = pDateStr ? `<span>📅 ${getAdminText('lbl_purchased_date', 'Purchased')}: <b>${pDateStr}</b></span>` : '';
         
         // Notes / Recipient Display
         let metaExtra = '';
@@ -158,7 +158,7 @@ function renderInventoryItems() {
                 recipientDisplay = `👤 ID: <code>${it.alert_recipient_user_id}</code>`;
             }
         } else {
-            recipientDisplay = `👥 ${getAdminText('recipient_all_admins', 'Все админы группы')}`;
+            recipientDisplay = `👥 ${getAdminText('recipient_all_admins', 'All group admins')}`;
         }
         metaExtra += `<span title="${escapeHtml(recipientDisplay)}" style="display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${recipientDisplay}</span>`;
         
@@ -179,14 +179,14 @@ function renderInventoryItems() {
                     ${metaExtra}
                 </div>
                 <div class="inv-actions-row">
-                    <button class="action-btn outline" onclick="sendSingleItemAlert(${it.id})" style="padding: 4px 10px; font-size: 0.78rem; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;" title="${getAdminText('btn_send_alert', 'Отправить алерт')}">
-                        🔔 ${getAdminText('btn_send_alert', 'Алерт')}
+                    <button class="action-btn outline" onclick="sendSingleItemAlert(${it.id})" style="padding: 4px 10px; font-size: 0.78rem; border-color: rgba(245, 158, 11, 0.4); color: #fbbf24;" title="${getAdminText('btn_send_alert', 'Send alert')}">
+                        🔔 ${getAdminText('btn_send_alert', 'Alert')}
                     </button>
                     <button class="action-btn outline" onclick="markInventoryPurchased(${it.id})" style="padding: 4px 10px; font-size: 0.78rem; border-color: rgba(16, 185, 129, 0.4); color: #34d399;" title="Renew / mark purchased today">
-                        🛒 ${getAdminText('btn_mark_purchased', 'Куплено / Обновить')}
+                        🛒 ${getAdminText('btn_mark_purchased', 'Purchased / Renew')}
                     </button>
                     <button class="action-btn outline" onclick="openEditInventoryModal(${it.id})" style="padding: 4px 10px; font-size: 0.78rem;">
-                        ✏️ ${getAdminText('btn_edit_item', 'Изменить')}
+                        ✏️ ${getAdminText('btn_edit_item', 'Edit')}
                     </button>
                     <button class="action-btn outline" onclick="deleteInventoryItem(${it.id})" style="padding: 4px 8px; font-size: 0.78rem; border-color: rgba(239, 68, 68, 0.3); color: var(--danger);" title="Delete item">
                         🗑️
@@ -204,7 +204,7 @@ function populateRecipientDropdown(selectedUserId) {
     const customInp = document.getElementById('inv-item-recipient-custom');
     if (!sel) return;
     
-    let optionsHtml = `<option value="">👥 ${getAdminText('opt_all_admins', 'Все админы группы')}</option>`;
+    let optionsHtml = `<option value="">👥 ${getAdminText('opt_all_admins', 'All group admins')}</option>`;
     
     let isMatched = (selectedUserId === null || selectedUserId === undefined || selectedUserId === '');
     
@@ -215,7 +215,7 @@ function populateRecipientDropdown(selectedUserId) {
         optionsHtml += `<option value="${admin.user_id}" ${isSel ? 'selected' : ''}>👤 ${escapeHtml(admin.full_name)}${uLabel}</option>`;
     });
     
-    optionsHtml += `<option value="__custom__" ${!isMatched && selectedUserId ? 'selected' : ''}>✏️ ${getAdminText('opt_custom_recipient', 'Другой Telegram ID...')}</option>`;
+    optionsHtml += `<option value="__custom__" ${!isMatched && selectedUserId ? 'selected' : ''}>✏️ ${getAdminText('opt_custom_recipient', 'Custom Telegram ID...')}</option>`;
     sel.innerHTML = optionsHtml;
     
     if (!isMatched && selectedUserId) {
@@ -247,7 +247,7 @@ function openAddInventoryModal() {
     const modal = document.getElementById('inventory-modal');
     if (!modal) return;
     document.getElementById('inv-edit-id').value = '';
-    document.getElementById('inv-modal-title').textContent = getAdminText('modal_add_item_title', 'Новый предмет инвентаря');
+    document.getElementById('inv-modal-title').textContent = getAdminText('modal_add_item_title', 'New Inventory Item');
     document.getElementById('inv-item-name').value = '';
     document.getElementById('inv-item-category').value = 'BIBS';
     document.getElementById('inv-item-quantity').value = 1;
@@ -264,7 +264,7 @@ function openEditInventoryModal(itemId) {
     const modal = document.getElementById('inventory-modal');
     if (!modal) return;
     document.getElementById('inv-edit-id').value = item.id;
-    document.getElementById('inv-modal-title').textContent = getAdminText('modal_edit_item_title', 'Редактировать предмет');
+    document.getElementById('inv-modal-title').textContent = getAdminText('modal_edit_item_title', 'Edit Inventory Item');
     document.getElementById('inv-item-name').value = item.name || '';
     document.getElementById('inv-item-category').value = item.category || 'OTHER';
     document.getElementById('inv-item-quantity').value = item.quantity || 1;
@@ -334,7 +334,7 @@ async function submitInventoryForm(e) {
             await apiCall(`/groups/${currentGroupId}/inventory`, 'POST', payload);
         }
         closeInventoryModalDirect();
-        showAdminToast(getAdminText('toast_item_saved', 'Предмет сохранен!'));
+        showAdminToast(getAdminText('toast_item_saved', 'Item saved!'));
         await loadGroupInventory(currentGroupId);
     } catch (err) {
         showAdminToast('Error: ' + err.message);
@@ -362,7 +362,7 @@ async function markInventoryPurchased(itemId) {
     
     try {
         await apiCall(`/groups/${currentGroupId}/inventory/${itemId}/purchased`, 'POST');
-        showAdminToast(getAdminText('toast_item_purchased', 'Срок службы обновлен!'));
+        showAdminToast(getAdminText('toast_item_purchased', 'Lifespan renewed!'));
         await loadGroupInventory(currentGroupId);
     } catch (err) {
         showAdminToast('Error: ' + err.message);
@@ -377,7 +377,7 @@ async function deleteInventoryItem(itemId) {
     
     try {
         await apiCall(`/groups/${currentGroupId}/inventory/${itemId}`, 'DELETE');
-        showAdminToast(getAdminText('toast_item_deleted', 'Предмет удален!'));
+        showAdminToast(getAdminText('toast_item_deleted', 'Item deleted!'));
         await loadGroupInventory(currentGroupId);
     } catch (err) {
         showAdminToast('Error: ' + err.message);

@@ -304,30 +304,30 @@ async function loadGameDetails(gameId) {
                 // Delivery badge (feedback / backlog)
                 let notifyBadgeHtml = '';
                 if (p.notify_status === 'delivered') {
-                    notifyBadgeHtml = `<span class="notify-badge delivered" title="Delivered in Telegram DM">✅ ${getAdminText('DM Sent', 'В ЛС')} ${p.notified_at || ''}</span>`;
+                    notifyBadgeHtml = `<span class="notify-badge delivered" title="Delivered in Telegram DM">✅ ${getAdminText('DM Sent')} ${p.notified_at || ''}</span>`;
                 } else if (p.notify_status === 'blocked') {
-                    notifyBadgeHtml = `<span class="notify-badge blocked" title="Bot blocked by user">⚠️ ${getAdminText('Bot blocked', 'Бот заблокирован')} ${p.notified_at || ''}</span>`;
+                    notifyBadgeHtml = `<span class="notify-badge blocked" title="Bot blocked by user">⚠️ ${getAdminText('Bot blocked')} ${p.notified_at || ''}</span>`;
                 } else if (p.notify_status === 'guest') {
-                    notifyBadgeHtml = `<span class="notify-badge guest" title="Guest player without Telegram account">👤 ${getAdminText('Guest (no DM)', 'Гость (нет ЛС)')}</span>`;
+                    notifyBadgeHtml = `<span class="notify-badge guest" title="Guest participant without Telegram account">👤 ${getAdminText('Guest (no DM)')}</span>`;
                 } else if (p.notify_status === 'error') {
-                    notifyBadgeHtml = `<span class="notify-badge error" title="Delivery failed">❌ ${getAdminText('Failed', 'Ошибка')} ${p.notified_at || ''}</span>`;
+                    notifyBadgeHtml = `<span class="notify-badge error" title="Delivery failed">❌ ${getAdminText('Failed')} ${p.notified_at || ''}</span>`;
                 }
                 
                 let notifyBtn = '';
                 if (!p.is_paid && !isFreeCorporate) {
                     const safeName = (p.full_name || '').replace(/'/g, "\\'");
-                    notifyBtn = `<button class="action-btn outline" style="padding: 4px 8px; font-size: 0.8rem; margin-right: 6px;" onclick="notifyPayment(${p.user_id}, ${gameId}, this, '${safeName}')" title="${getAdminText('Notify payment in DM', 'Напомнить об оплате в ЛС')}">🔔</button>`;
+                    notifyBtn = `<button class="action-btn outline" style="padding: 4px 8px; font-size: 0.8rem; margin-right: 6px;" onclick="notifyPayment(${p.user_id}, ${gameId}, this, '${safeName}')" title="${getAdminText('Notify payment in DM')}">🔔</button>`;
                 }
                 
-                let removeBtn = `<button class="action-btn outline" style="padding: 4px 8px; font-size: 0.8rem; margin-left: 6px; border-color: rgba(239, 68, 68, 0.3); color: var(--danger);" onclick="kickPlayer(${p.signup_id}, ${gameId}, this)" title="${getAdminText('Remove player', 'Убрать игрока')}">❌</button>`;
+                let removeBtn = `<button class="action-btn outline" style="padding: 4px 8px; font-size: 0.8rem; margin-left: 6px; border-color: rgba(239, 68, 68, 0.3); color: var(--danger);" onclick="kickPlayer(${p.signup_id}, ${gameId}, this)" title="${getAdminText('Remove participant')}">❌</button>`;
                 const payToggleBtn = isFreeCorporate
                     ? ''
                     : `<button class="payment-toggle ${btnClass}" onclick="togglePayment(${p.signup_id}, this, ${gameId})">${btnText}</button>`;
 
                 const isLate = !!p.is_late;
                 const lateBtnClass = isLate ? 'late-active' : 'late-inactive';
-                const lateBtnText = isLate ? getAdminText('late_toggle_late', 'Опоздал') : getAdminText('late_toggle_ontime', 'Вовремя');
-                const lateToggleBtn = `<button class="action-btn outline late-btn ${lateBtnClass}" onclick="toggleLate(${p.signup_id}, this, ${gameId})" title="${getAdminText('late_toggle_label', 'Отметить опоздание')}">⏱️ <span>${lateBtnText}</span></button>`;
+                const lateBtnText = isLate ? getAdminText('late_toggle_late', 'Late') : getAdminText('late_toggle_ontime', 'On Time');
+                const lateToggleBtn = `<button class="action-btn outline late-btn ${lateBtnClass}" onclick="toggleLate(${p.signup_id}, this, ${gameId})" title="${getAdminText('late_toggle_label', 'Mark as late')}">⏱️ <span>${lateBtnText}</span></button>`;
 
                 el.innerHTML = `
                     <div class="player-info">
@@ -469,8 +469,7 @@ async function switchRosterTab(tab) {
 
 async function notifyPayment(userId, gameId, btn, playerName) {
     const confirmMsg = getAdminText(
-        `🔔 Send payment reminder to ${playerName || 'player'} in Telegram DM?`,
-        `🔔 Отправить напоминание об оплате игроку ${playerName || ''} в личные сообщения Telegram?`
+        `🔔 Send payment reminder to ${playerName || 'participant'} in Telegram DM?`
     );
     if (!confirm(confirmMsg)) return;
     
@@ -490,24 +489,24 @@ async function notifyPayment(userId, gameId, btn, playerName) {
         if (res.delivery === 'delivered') {
             btn.innerHTML = '✅';
             if (metaEl) {
-                metaEl.innerHTML = `<span class="notify-badge delivered">✅ ${getAdminText('DM Sent', 'В ЛС')} ${timeStr}</span>`;
+                metaEl.innerHTML = `<span class="notify-badge delivered">✅ ${getAdminText('DM Sent')} ${timeStr}</span>`;
             }
         } else if (res.delivery === 'blocked') {
             btn.innerHTML = '⚠️';
             if (metaEl) {
-                metaEl.innerHTML = `<span class="notify-badge blocked">⚠️ ${getAdminText('Bot blocked', 'Бот заблокирован')} ${timeStr}</span>`;
+                metaEl.innerHTML = `<span class="notify-badge blocked">⚠️ ${getAdminText('Bot blocked')} ${timeStr}</span>`;
             }
-            alert(getAdminText('The player has blocked the bot or has not started a chat with it.', 'Игрок заблокировал бота или ни разу не запускал его в ЛС.'));
+            alert(getAdminText('The participant has blocked the bot or has not started a chat with it.'));
         } else if (res.delivery === 'guest') {
             btn.innerHTML = '👤';
             if (metaEl) {
-                metaEl.innerHTML = `<span class="notify-badge guest">👤 ${getAdminText('Guest (no DM)', 'Гость (нет ЛС)')}</span>`;
+                metaEl.innerHTML = `<span class="notify-badge guest">👤 ${getAdminText('Guest (no DM)')}</span>`;
             }
-            alert(getAdminText('This player is a guest without a Telegram account.', 'Этот игрок — гость и не имеет Telegram-аккаунта.'));
+            alert(getAdminText('This participant is a guest without a Telegram account.'));
         } else {
             btn.innerHTML = '❌';
             if (metaEl) {
-                metaEl.innerHTML = `<span class="notify-badge error">❌ ${getAdminText('Failed', 'Ошибка')} ${timeStr}</span>`;
+                metaEl.innerHTML = `<span class="notify-badge error">❌ ${getAdminText('Failed')} ${timeStr}</span>`;
             }
             alert(res.detail || 'Failed to send notification.');
         }
@@ -517,7 +516,7 @@ async function notifyPayment(userId, gameId, btn, playerName) {
             btn.disabled = false;
         }, 2000);
     } catch (e) {
-        alert(getAdminText('Failed to send notification: ' + e.message, 'Ошибка при отправке: ' + e.message));
+        alert(getAdminText('Failed to send notification: ' + e.message));
         btn.innerHTML = origText;
         btn.disabled = false;
     }
@@ -528,13 +527,12 @@ async function notifyAllDmClick() {
     
     const unpaidPlayers = (currentGameData.players || []).filter(p => p.status === 'active' && !p.is_paid);
     if (unpaidPlayers.length === 0) {
-        promptAlert(getAdminText('All active players have already paid! 🎉', 'Все активные игроки уже оплатили! 🎉'));
+        promptAlert(getAdminText('All active participants have already paid! 🎉'));
         return;
     }
     
     const confirmMsg = getAdminText(
-        `✉️ Send personal payment reminder in DM to all ${unpaidPlayers.length} unpaid player(s)?\n\nThe bot will contact each player directly in private chat.`,
-        `✉️ Отправить напоминание об оплате в ЛС всем неоплатившим игрокам (${unpaidPlayers.length} чел.)?\n\nБот напишет каждому игроку в личные сообщения.`
+        `✉️ Send personal payment reminder in DM to all ${unpaidPlayers.length} unpaid participant(s)?\n\nThe bot will contact each participant directly in private chat.`
     );
     const confirmed = await promptConfirm(confirmMsg);
     if (!confirmed) return;
@@ -542,7 +540,7 @@ async function notifyAllDmClick() {
     const btn = document.getElementById('btn-notify-all-pm');
     const origHtml = btn ? btn.innerHTML : '';
     if (btn) {
-        btn.innerHTML = '⏳ ' + getAdminText('Sending...', 'Отправка...');
+        btn.innerHTML = '⏳ ' + getAdminText('Sending...');
         btn.disabled = true;
     }
     
@@ -559,24 +557,23 @@ async function notifyAllDmClick() {
                 if (metaEl) {
                     const timeStr = info.time || '';
                     if (info.status === 'delivered') {
-                        metaEl.innerHTML = `<span class="notify-badge delivered">✅ ${getAdminText('DM Sent', 'В ЛС')} ${timeStr}</span>`;
+                        metaEl.innerHTML = `<span class="notify-badge delivered">✅ ${getAdminText('DM Sent')} ${timeStr}</span>`;
                     } else if (info.status === 'blocked') {
-                        metaEl.innerHTML = `<span class="notify-badge blocked">⚠️ ${getAdminText('Bot blocked', 'Бот заблокирован')} ${timeStr}</span>`;
+                        metaEl.innerHTML = `<span class="notify-badge blocked">⚠️ ${getAdminText('Bot blocked')} ${timeStr}</span>`;
                     } else if (info.status === 'guest') {
-                        metaEl.innerHTML = `<span class="notify-badge guest">👤 ${getAdminText('Guest (no DM)', 'Гость (нет ЛС)')}</span>`;
+                        metaEl.innerHTML = `<span class="notify-badge guest">👤 ${getAdminText('Guest (no DM)')}</span>`;
                     } else {
-                        metaEl.innerHTML = `<span class="notify-badge error">❌ ${getAdminText('Failed', 'Ошибка')} ${timeStr}</span>`;
+                        metaEl.innerHTML = `<span class="notify-badge error">❌ ${getAdminText('Failed')} ${timeStr}</span>`;
                     }
                 }
             });
         }
         
         promptAlert(getAdminText(
-            `✅ Reminders sent:\n• Delivered in DM: ${res.delivered}\n• Bot blocked: ${res.blocked}\n• Guests: ${res.guests}`,
-            `✅ Напоминания отправлены:\n• Доставлено в ЛС: ${res.delivered}\n• Бот заблокирован: ${res.blocked}\n• Гостей: ${res.guests}`
+            `✅ Reminders sent:\n• Delivered in DM: ${res.delivered}\n• Bot blocked: ${res.blocked}\n• Guests: ${res.guests}`
         ));
     } catch (e) {
-        promptAlert(getAdminText('Failed to send reminders: ' + e.message, 'Ошибка при отправке напоминаний: ' + e.message));
+        promptAlert(getAdminText('Failed to send reminders: ' + e.message));
     } finally {
         if (btn) {
             btn.innerHTML = origHtml;
@@ -590,13 +587,12 @@ async function notifyGroupDebtClick() {
     
     const unpaidPlayers = (currentGameData.players || []).filter(p => p.status === 'active' && !p.is_paid);
     if (unpaidPlayers.length === 0) {
-        promptAlert(getAdminText('All active players have already paid! 🎉', 'Все активные игроки уже оплатили! 🎉'));
+        promptAlert(getAdminText('All active participants have already paid! 🎉'));
         return;
     }
     
     const confirmMsg = getAdminText(
-        `📢 Post list of ${unpaidPlayers.length} unpaid player(s) to the group chat?\n\nThe bot will tag them with payment details.`,
-        `📢 Опубликовать список ${unpaidPlayers.length} неоплативших игроков в группе?\n\nБот отметит их и прикрепит реквизиты для оплаты.`
+        `📢 Post list of ${unpaidPlayers.length} unpaid participant(s) to the group chat?\n\nThe bot will tag them with payment details.`
     );
     const confirmed = await promptConfirm(confirmMsg);
     if (!confirmed) return;
@@ -604,7 +600,7 @@ async function notifyGroupDebtClick() {
     const btn = document.getElementById('btn-notify-group');
     const origHtml = btn ? btn.innerHTML : '';
     if (btn) {
-        btn.innerHTML = '⏳ ' + getAdminText('Sending...', 'Отправка...');
+        btn.innerHTML = '⏳ ' + getAdminText('Sending...');
         btn.disabled = true;
     }
     
@@ -614,11 +610,10 @@ async function notifyGroupDebtClick() {
         });
         
         promptAlert(getAdminText(
-            `✅ Successfully posted payment reminder for ${res.unpaid_count} player(s) to the group chat!`,
-            `✅ Список ${res.unpaid_count} должников успешно опубликован в группе!`
+            `✅ Successfully posted payment reminder for ${res.unpaid_count} participant(s) to the group chat!`
         ));
     } catch (e) {
-        promptAlert(getAdminText('Failed to post to group: ' + e.message, 'Ошибка при отправке в группу: ' + e.message));
+        promptAlert(getAdminText('Failed to post to group: ' + e.message));
     } finally {
         if (btn) {
             btn.innerHTML = origHtml;
@@ -724,7 +719,7 @@ async function togglePayment(signupId, btnEl, gameId) {
 }
 
 async function kickPlayer(signupId, gameId, btn) {
-    if (!confirm(getAdminText('Remove this player from the match?', 'Убрать этого игрока из игры?'))) return;
+    if (!confirm(getAdminText('Remove this participant from the event?'))) return;
     
     btn.disabled = true;
     const origText = btn.innerHTML;
@@ -734,7 +729,7 @@ async function kickPlayer(signupId, gameId, btn) {
         await apiCall(`/signups/${signupId}`, { method: 'DELETE' });
         loadGameDetails(gameId);
     } catch (e) {
-        alert(getAdminText('Failed to remove player: ', 'Ошибка при удалении игрока: ') + e.message);
+        alert(getAdminText('Failed to remove participant: ') + e.message);
         btn.disabled = false;
         btn.innerHTML = origText;
     }
@@ -742,7 +737,7 @@ async function kickPlayer(signupId, gameId, btn) {
 
 async function deleteGameClick() {
     if (!currentGameId) return;
-    if (!confirm(getAdminText('⚠️ Are you sure you want to permanently delete this game? This action cannot be undone.', '⚠️ Вы уверены, что хотите полностью удалить эту игру? Это действие необратимо.'))) return;
+    if (!confirm(getAdminText('⚠️ Are you sure you want to permanently delete this event? This action cannot be undone.'))) return;
     
     try {
         await apiCall(`/games/${currentGameId}`, { method: 'DELETE' });
@@ -759,7 +754,7 @@ async function deleteGameClick() {
             showGroupsView();
         }
     } catch (e) {
-        alert(getAdminText('Failed to delete game: ', 'Ошибка при удалении игры: ') + e.message);
+        alert(getAdminText('Failed to delete event: ') + e.message);
     }
 }
 
@@ -767,18 +762,17 @@ async function triggerVotingClick() {
     if (!currentGameId) return;
     
     const confirmMsg = getAdminText(
-        '🏆 Are you sure you want to open MVP voting for this match in the Telegram group?',
-        '🏆 Вы уверены, что хотите открыть голосование за MVP этого матча в группе Telegram?'
+        '🏆 Are you sure you want to open MVP voting for this event in the Telegram group?'
     );
     const confirmed = await promptConfirm(confirmMsg);
     if (!confirmed) return;
     
     try {
         await apiCall(`/games/${currentGameId}/trigger_voting`, { method: 'POST' });
-        promptAlert(getAdminText('✅ MVP voting opened in the group!', '✅ Голосование за MVP успешно открыто в группе!'));
+        promptAlert(getAdminText('✅ MVP voting opened in the group!'));
         loadGameDetails(currentGameId);
     } catch (e) {
-        promptAlert(getAdminText('Failed to open voting: ', 'Не удалось открыть голосование: ') + (e.message || e));
+        promptAlert(getAdminText('Failed to open voting: ') + (e.message || e));
     }
 }
 
@@ -797,7 +791,7 @@ async function toggleLate(signupId, btnEl, gameId) {
         btnEl.classList.toggle('late-inactive', !isLate);
         const span = btnEl.querySelector('span');
         if (span) {
-            span.textContent = isLate ? getAdminText('late_toggle_late', 'Опоздал') : getAdminText('late_toggle_ontime', 'Вовремя');
+            span.textContent = isLate ? getAdminText('late_toggle_late', 'Late') : getAdminText('late_toggle_ontime', 'On Time');
         }
     } catch (err) {
         showAdminToast('Failed to toggle late status: ' + err.message);
@@ -828,7 +822,7 @@ async function exportAttendanceCsv() {
             if (!res.ok) {
                 throw new Error(`HTTP ${res.status}`);
             }
-            showAdminToast('📥 CSV-отчёт отправлен вам в личку бота!');
+            showAdminToast('📥 CSV report sent to your Telegram DM!');
             return;
         }
         const res = await fetch(`/api/dashboard/groups/${currentGroupId}/attendance.csv`, { headers });
@@ -853,13 +847,13 @@ async function exportAttendanceCsv() {
 
 async function settleEventWithoutScoreClick() {
     if (!currentGroupId || !currentGameId) return;
-    const confirmed = await promptConfirm('Завершить событие без ввода счёта и зафиксировать посещаемость участников?');
+    const confirmed = await promptConfirm('Finish event without entering a score and record participant attendance?');
     if (!confirmed) return;
     try {
         const res = await apiCall(`/groups/${currentGroupId}/events/${currentGameId}/settle`, 'POST', {});
-        showAdminToast(`✅ Событие завершено! Участников: ${res.participants_count || 0}`);
+        showAdminToast(`✅ Event completed! Participants: ${res.participants_count || 0}`);
         await loadGameDetails(currentGameId);
     } catch (err) {
-        showAdminToast('Ошибка завершения события: ' + err.message);
+        showAdminToast('Failed to complete event: ' + err.message);
     }
 }

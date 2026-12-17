@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Драфт v2.0</title>
+    <title>Draft v2.0</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -386,18 +386,18 @@
 
 <body>
     <div id="gameSelector" class="game-selector-container">
-        <h1>Драфт Составов</h1>
-        <p style="text-align: center; color: var(--text-secondary); margin-top: -10px;">Выберите игру для редактирования</p>
+        <h1>Roster Draft</h1>
+        <p style="text-align: center; color: var(--text-secondary); margin-top: -10px;">Select an event to edit</p>
         <div id="gameList" style="display: flex; flex-direction: column; gap: 10px;"></div>
         <div id="debug-info" style="margin-top: 20px; font-size: 11px; color: #ff5555; background: rgba(0,0,0,0.4); padding: 10px; border-radius: 8px; font-family: monospace; display: none; word-break: break-all; border: 1px solid rgba(255, 85, 85, 0.3); text-align: left; max-height: 200px; overflow-y: auto;"></div>
     </div>
 
     <!-- ADD SEARCH MODAL -->
     <div id="searchModal" class="modal">
-        <h3>🔍 Добавить игрока</h3>
-        <input type="text" id="searchInput" placeholder="Имя или @username..." oninput="debounceSearch()">
+        <h3>🔍 Add Participant</h3>
+        <input type="text" id="searchInput" placeholder="Name or @username..." oninput="debounceSearch()">
         <div id="searchResults"></div>
-        <button class="search-close-btn" onclick="closeSearch()" style="background: var(--danger-color); color: white; margin-top: 12px;">Закрыть</button>
+        <button class="search-close-btn" onclick="closeSearch()" style="background: var(--danger-color); color: white; margin-top: 12px;">Close</button>
     </div>
 
     <div class="top-bar">
@@ -408,21 +408,21 @@
     <div class="game-container">
         <div class="pool-section" id="section-unassigned">
             <div class="pool-header">
-                <span>⚡ Нераспределенные</span>
+                <span>⚡ Unassigned</span>
                 <div style="display: flex; gap: 6px;">
                     <span onclick="openSearch()"
                         style="cursor:pointer; background: var(--team-c-color); padding:4px 8px; border-radius:6px; font-size:10px; color: white;">➕
-                        ПОИСК</span>
+                        SEARCH</span>
                     <span onclick="openGuestModal()"
                         style="cursor:pointer; background: var(--team-b-color); padding:4px 8px; border-radius:6px; font-size:10px; color: white;">👤
-                        ГОСТЬ</span>
+                        GUEST</span>
                 </div>
             </div>
             <div class="unassigned-list" id="list-unassigned" onclick="handleListClick(event, 'list-unassigned')"></div>
         </div>
 
         <div class="pool-section" id="section-reserve">
-            <div class="pool-header">💤 Резерв</div>
+            <div class="pool-header">💤 Waitlist</div>
             <div class="unassigned-list" id="list-reserve" onclick="handleListClick(event, 'list-reserve')"></div>
         </div>
 
@@ -433,14 +433,14 @@
 
     <div class="bottom-panel">
         <div class="stats-panel">
-            <div class="stats-item">Разница: <b id="diff-mmr">0</b></div>
-            <div class="stats-item">Всего игроков: <b id="count-total">0</b></div>
+            <div class="stats-item">Diff: <b id="diff-mmr">0</b></div>
+            <div class="stats-item">Total: <b id="count-total">0</b></div>
         </div>
 
         <div class="controls">
-            <button id="btn-balance" class="btn-balance" onclick="autoBalance()">⚖️ Баланс</button>
-            <button class="btn-save" onclick="saveTeams()">💾 Сохранить</button>
-            <button class="btn-publish" onclick="publishTeams()">🚀 Опубликовать</button>
+            <button id="btn-balance" class="btn-balance" onclick="autoBalance()">⚖️ Balance</button>
+            <button class="btn-save" onclick="saveTeams()">💾 Save</button>
+            <button class="btn-publish" onclick="publishTeams()">🚀 Publish</button>
         </div>
     </div>
 
@@ -689,10 +689,10 @@
                     const boardHtml = useFootballBuckets
                         ? `
                              ${renderPosGroup(key, 'GK')}
-                             ${renderPosGroup(key, 'DEF', 'Защита')}
-                             ${renderPosGroup(key, 'MID', 'Полузащита')}
-                             ${renderPosGroup(key, 'FWD', 'Нападение')}
-                             ${renderPosGroup(key, 'SUB', 'Замена')}
+                             ${renderPosGroup(key, 'DEF', 'Defense')}
+                             ${renderPosGroup(key, 'MID', 'Midfield')}
+                             ${renderPosGroup(key, 'FWD', 'Attack')}
+                             ${renderPosGroup(key, 'SUB', 'Bench')}
                           `
                         : `${renderPosGroup(key, 'MID', activeGroupNoun)}`;
                     col.innerHTML = `
@@ -804,7 +804,7 @@
 
             } catch (e) {
                 console.error(e);
-                tg.showAlert("Ошибка загрузки данных: " + e.message);
+                tg.showAlert("Failed to load data: " + e.message);
             }
         }
 
@@ -873,7 +873,7 @@
 
             const btn = document.getElementById('btn-balance');
             const originalText = btn.innerText;
-            btn.innerText = "⌛ Обчисляем...";
+            btn.innerText = "⌛ Calculating...";
             btn.disabled = true;
 
             try {
@@ -884,7 +884,7 @@
                 });
 
                 if (!response.ok) {
-                    let errorMessage = "Ошибка сервера";
+                    let errorMessage = "Server error";
                     try {
                         const err = await response.json();
                         errorMessage = err.detail || errorMessage;
@@ -898,7 +898,7 @@
                 if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
             } catch (e) {
                 console.error(e);
-                tg.showAlert("Ошибка балансировки: " + e.message);
+                tg.showAlert("Balancing error: " + e.message);
             } finally {
                 btn.innerText = originalText;
                 btn.disabled = false;
@@ -907,7 +907,7 @@
 
         async function saveTeams() {
             if (!gameId || isNaN(parseInt(gameId))) {
-                tg.showAlert("Ошибка: ID игры не определен");
+                tg.showAlert("Error: Event ID is not defined");
                 return;
             }
 
@@ -984,7 +984,7 @@
                 });
 
                 if (!response.ok) {
-                    let errorMessage = "Ошибка сохранения";
+                    let errorMessage = "Save failed";
                     try {
                         const err = await response.json();
                         if (typeof err.detail === 'string') {
@@ -993,7 +993,7 @@
                             errorMessage = err.detail.map(d => `${d.loc.join('.')}: ${d.msg}`).join('\n');
                         }
                     } catch (jsonErr) {
-                        errorMessage = "Ошибка сервера (Invalid JSON)";
+                        errorMessage = "Server error (Invalid JSON)";
                     }
                     throw new Error(errorMessage);
                 }
@@ -1002,12 +1002,12 @@
                 const btn = document.querySelector('.btn-save');
                 if (btn) {
                     btn.innerText = "OK!";
-                    setTimeout(() => btn.innerText = "💾 Сохранить", 1000);
+                    setTimeout(() => btn.innerText = "💾 Save", 1000);
                 }
                 return true; // Success
             } catch (e) {
                 console.error("Save error:", e);
-                tg.showAlert("Ошибка: " + e.message);
+                tg.showAlert("Error: " + e.message);
                 throw e; // Rethrow for publishTeams
             }
         }
@@ -1016,7 +1016,7 @@
             const btn = document.querySelector('.btn-publish');
             if (!btn) return;
             const orig = btn.innerText;
-            btn.innerText = "⏳ Публикуем...";
+            btn.innerText = "⏳ Publishing...";
             btn.disabled = true;
 
             try {
@@ -1029,7 +1029,7 @@
                 });
 
                 if (!response.ok) {
-                    let errorMessage = "Ошибка публикации";
+                    let errorMessage = "Publish failed";
                     try {
                         const err = await response.json();
                         errorMessage = typeof err.detail === 'string' ? err.detail : (JSON.stringify(err.detail) || errorMessage);
@@ -1037,11 +1037,11 @@
                     throw new Error(errorMessage);
                 }
 
-                tg.showAlert("✅ Опубликовано!");
+                tg.showAlert("✅ Published!");
                 tg.close();
             } catch (e) {
                 // Error already alert-ed in saveTeams or we alert here if it failed in publish phase
-                if (e.message && !e.message.includes("Ошибка сохранения")) {
+                if (e.message && !e.message.includes("Save failed")) {
                      // Only alert if it's not a save error (which was already alerted)
                      // But actually saveTeams rethrows it, so we might want to avoid double alert.
                      // Let's just catch and ignore if it was already handled or alert if new.
@@ -1074,7 +1074,7 @@
                     };
                     list.appendChild(btn);
                 });
-            } catch (e) { tg.showAlert("Ошибка: " + e.message); }
+            } catch (e) { tg.showAlert("Error: " + e.message); }
         }
 
         // --- Search Logic ---
@@ -1142,7 +1142,7 @@
                 if (response.ok) {
                     closeSearch();
                     await loadGame(gameId);
-                    tg.showAlert("Добавлен!");
+                    tg.showAlert("Added!");
                 } else {
                     const err = await response.json();
                     alert(err.detail || "Error");
@@ -1158,7 +1158,7 @@
         async function submitGuest() {
             const name = document.getElementById('guestName').value;
             const pos = document.getElementById('guestPos').value;
-            if (!name) return alert("Введите имя!");
+            if (!name) return alert("Please enter a name!");
 
             try {
                 const altPos = [];
@@ -1186,15 +1186,15 @@
                 document.getElementById('guestModal').style.display = 'none';
                 document.getElementById('guestName').value = '';
                 await loadGame(gameId);
-                tg.showAlert("Гость добавлен!");
+                tg.showAlert("Guest added!");
             } catch (e) {
-                alert("Ошибка: " + e.message);
+                alert("Error: " + e.message);
             }
         }
 
         async function kickPlayer(signupId, event) {
             if (event) event.stopPropagation();
-            if (!confirm("Убрать этого игрока из игры?")) return;
+            if (!confirm("Remove this participant from the event?")) return;
             
             try {
                 const response = await fetch(`/api/dashboard/signups/${signupId}`, {
@@ -1207,15 +1207,15 @@
                     throw new Error(err.detail || "Error");
                 }
                 
-                tg.showAlert("Игрок убран!");
+                tg.showAlert("Participant removed!");
                 await loadGame(gameId);
             } catch (e) {
-                alert("Ошибка при удалении игрока: " + e.message);
+                alert("Failed to remove participant: " + e.message);
             }
         }
 
         async function deleteGameClick() {
-            if (!confirm("⚠️ Вы уверены, что хотите полностью удалить эту игру? Это действие необратимо и удалит всю статистику, состав и голоса!")) return;
+            if (!confirm("⚠️ Are you sure you want to permanently delete this event? This action cannot be undone and will delete all stats, rosters, and votes!")) return;
             
             try {
                 const response = await fetch(`/api/dashboard/games/${gameId}`, {
@@ -1228,34 +1228,34 @@
                     throw new Error(err.detail || "Error");
                 }
                 
-                tg.showAlert("Игра успешно удалена!");
+                tg.showAlert("Event deleted!");
                 tg.close();
             } catch (e) {
-                alert("Ошибка при удалении игры: " + e.message);
+                alert("Failed to delete event: " + e.message);
             }
         }
     </script>
 
     <!-- ADD GUEST MODAL -->
     <div id="guestModal" class="modal" style="overflow-y: auto;">
-        <h3>👤 Добавить гостя</h3>
-        <input type="text" id="guestName" placeholder="Имя (Name)" style="margin-bottom: 12px;">
+        <h3>👤 Add Guest</h3>
+        <input type="text" id="guestName" placeholder="Name" style="margin-bottom: 12px;">
         
-        <label style="color: var(--text-secondary); font-size: 11px; font-weight: 700; margin-bottom: 4px; display: block; text-transform: uppercase;">Основная позиция:</label>
+        <label style="color: var(--text-secondary); font-size: 11px; font-weight: 700; margin-bottom: 4px; display: block; text-transform: uppercase;">Primary Role:</label>
         <select id="guestPos" style="margin-bottom: 12px; width: 100%;">
-            <option value="GK">GK (Вратарь)</option>
-            <option value="CB">CB (Центр. Защ)</option>
-            <option value="LB">LB (Левый Защ)</option>
-            <option value="RB">RB (Правый Защ)</option>
-            <option value="CDM">CDM (Опорник)</option>
-            <option value="CM" selected>CM (Центр. Пз)</option>
-            <option value="CAM">CAM (Атак. Пз)</option>
-            <option value="LW">LW (Левый Нап)</option>
-            <option value="RW">RW (Правый Нап)</option>
-            <option value="FWD">FWD (Нападающий)</option>
+            <option value="GK">GK (Goalkeeper)</option>
+            <option value="CB">CB (Center Back)</option>
+            <option value="LB">LB (Left Back)</option>
+            <option value="RB">RB (Right Back)</option>
+            <option value="CDM">CDM (Def. Midfielder)</option>
+            <option value="CM" selected>CM (Central Midfielder)</option>
+            <option value="CAM">CAM (Attacking Midfielder)</option>
+            <option value="LW">LW (Left Wing)</option>
+            <option value="RW">RW (Right Wing)</option>
+            <option value="FWD">FWD (Forward)</option>
         </select>
 
-        <label style="color: var(--text-secondary); font-size: 11px; font-weight: 700; margin-bottom: 8px; display: block; text-transform: uppercase;">Доп. позиции:</label>
+        <label style="color: var(--text-secondary); font-size: 11px; font-weight: 700; margin-bottom: 8px; display: block; text-transform: uppercase;">Secondary Roles:</label>
         <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:20px; color: var(--text-color); font-size:12px;">
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="guest-alt-pos" value="GK" style="width: auto;"> GK</label>
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="guest-alt-pos" value="CB" style="width: auto;"> CB</label>
@@ -1269,9 +1269,9 @@
             <label style="display: flex; align-items: center; gap: 8px; cursor: pointer;"><input type="checkbox" class="guest-alt-pos" value="FWD" style="width: auto;"> FWD</label>
         </div>
 
-        <button class="btn-save" onclick="submitGuest()">Добавить</button>
+        <button class="btn-save" onclick="submitGuest()">Add</button>
         <button class="search-close-btn" onclick="document.getElementById('guestModal').style.display='none'"
-            style="margin-top:12px; background: var(--danger-color); color: white;">Отмена</button>
+            style="margin-top:12px; background: var(--danger-color); color: white;">Cancel</button>
     </div>
 </body>
 

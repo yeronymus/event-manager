@@ -8,7 +8,7 @@ The **Sports Manager & Employee Engagement Platform** is engineered around a str
   - **FastAPI REST & Telegram Mini App (TMA) Backend (`app/api/routers/`)**: Decomposed into focused, domain-aligned routers (`tenants`, `leaderboards`, `disciplinary`, `rosters`, `votes`, `billing`, `games`, `users`, `inventory`, `admin`).
   - **Aiogram 3.x Bot Adapter (`app/bot/`)**: Handles conversational state machines (`FSM`), inline callback queries, and coalesced live-message rendering (`TelegramRenderDebouncer`).
 - **Application & Domain Core (`app/core/`)**:
-  - **Zero Outer-Layer Coupling**: Enforced in CI via `scripts/health_check.py` and `tests/unit/test_phase2_architecture.py` — `app/core/` never imports `app.bot` or `app.api`.
+  - **Zero Outer-Layer Coupling**: Enforced in CI via `scripts/health_check.py` and `tests/unit/test_architecture_and_uow.py` — `app/core/` never imports `app.bot` or `app.api`.
   - **Pure Domain Models & Strategies (`app/core/domain/`)**:
     - `TenantPolicy` (`tenant_policy.py`): Typed per-tenant JSON policy governing rating systems (`simple_points` vs. `dynamic_elo`), GK priority windows, cancellation deadlines, auto-balance rules, and billing modes (`manual`, `spayd_qr`, `free_corporate`).
     - `SportPreset` (`sport_presets.py`): Pluggable sport presets (`football`, `futsal`, `volleyball`, `basketball`) defining positions, positional buckets, and team sizing.

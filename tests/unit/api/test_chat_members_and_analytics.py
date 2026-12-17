@@ -104,16 +104,16 @@ async def test_update_group_player_note_saves_and_clears(monkeypatch):
     res = await leaderboards.update_group_player_note(
         chat_id=-100,
         target_user_id=42,
-        payload=leaderboards.PlayerNoteIn(note="  Опоздал на игру; не заплатил  "),
+        payload=leaderboards.PlayerNoteIn(note="  Arrived late; unpaid  "),
         user_id=1,
         session=session,
     )
     assert res == {
         "status": "ok",
         "user_id": 42,
-        "admin_note": "Опоздал на игру; не заплатил",
+        "admin_note": "Arrived late; unpaid",
     }
-    assert member.admin_note == "Опоздал на игру; не заплатил"
+    assert member.admin_note == "Arrived late; unpaid"
     session.commit.assert_awaited()
 
     res_clear = await leaderboards.update_group_player_note(
@@ -142,7 +142,7 @@ async def test_get_group_player_detail_unregistered_member(monkeypatch):
         full_name="Ghost User",
         status="left",
         is_registered=False,
-        admin_note="Не отвечал",
+        admin_note="No response",
     )
     session = AsyncMock()
     session.get.return_value = None
@@ -158,7 +158,7 @@ async def test_get_group_player_detail_unregistered_member(monkeypatch):
     assert detail.is_registered is False
     assert detail.is_in_chat is False
     assert detail.chat_status == "left"
-    assert detail.admin_note == "Не отвечал"
+    assert detail.admin_note == "No response"
 
 
 @pytest.mark.asyncio
@@ -195,13 +195,13 @@ async def test_kick_group_player_and_warn_unregistered(monkeypatch):
     kick_res = await leaderboards.kick_group_player(
         chat_id=-100,
         target_user_id=888,
-        payload=leaderboards.PlayerKickIn(reason="Не зарегистрировался в боте"),
+        payload=leaderboards.PlayerKickIn(reason="Not registered in bot"),
         user_id=1,
         session=session,
     )
     assert kick_res["chat_status"] == "kicked"
     assert member.status == "kicked"
-    assert member.admin_note == "Не зарегистрировался в боте"
+    assert member.admin_note == "Not registered in bot"
     bot_mock.ban_chat_member.assert_awaited_once_with(chat_id=-100, user_id=888)
     bot_mock.unban_chat_member.assert_awaited_once_with(
         chat_id=-100, user_id=888, only_if_banned=True
@@ -224,7 +224,7 @@ async def test_kick_group_player_and_warn_unregistered(monkeypatch):
 
     warn_res = await leaderboards.warn_unregistered_group_members(
         chat_id=-100,
-        payload=leaderboards.UnregisteredWarnIn(custom_message="Зарегайтесь!"),
+        payload=leaderboards.UnregisteredWarnIn(custom_message="Please register!"),
         user_id=1,
         session=session,
     )

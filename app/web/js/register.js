@@ -71,7 +71,7 @@ function setPos(pos) {
 
 function toggleAltPos(pos, btn) {
     if (pos === selectedPos) {
-        tg.showAlert('Эта позиция уже выбрана как основная.');
+        tg.showAlert('This role is already selected as primary.');
         return;
     }
 
@@ -81,7 +81,7 @@ function toggleAltPos(pos, btn) {
         btn.classList.remove('active');
     } else {
         if (selectedAlts.length >= 2) {
-            tg.showAlert('Можно выбрать не более двух дополнительных позиций.');
+            tg.showAlert('You can select at most two secondary roles.');
             return;
         }
         selectedAlts.push(pos);
@@ -93,11 +93,11 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
     const fullName = document.getElementById('full-name').value.trim();
     
     if (!fullName) {
-        tg.showAlert('Пожалуйста, введите имя и фамилию.');
+        tg.showAlert('Please enter your full name.');
         return;
     }
     if (!selectedPos) {
-        tg.showAlert('Пожалуйста, выберите позицию.');
+        tg.showAlert('Please select a primary role.');
         return;
     }
 
@@ -127,11 +127,11 @@ document.getElementById('submit-btn').addEventListener('click', async () => {
             window.location.href = redirectUrl;
         } else {
             const err = await response.json();
-            tg.showAlert(`Ошибка: ${err.detail || 'Не удалось зарегистрироваться'}`);
+            tg.showAlert(`Error: ${err.detail || 'Registration failed'}`);
             loader.style.display = 'none';
         }
     } catch (e) {
-        tg.showAlert('Сетевая ошибка при регистрации.');
+        tg.showAlert('Network error during registration.');
         loader.style.display = 'none';
     }
 });

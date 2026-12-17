@@ -164,7 +164,7 @@
 
 <body>
     <div id="gameSelector">
-        <h2 style="margin-bottom:20px;">Выберите матч</h2>
+        <h2 style="margin-bottom:20px;">Select Event</h2>
         <div id="gameList"></div>
     </div>
 
@@ -248,21 +248,21 @@
                         app.style.display = 'block';
                         
         async function triggerVotingNow() {
-            if (!confirm("🏆 Открыть голосование за MVP в группе сейчас?")) return;
+            if (!confirm("🏆 Open MVP voting in the group now?")) return;
             try {
                 const res = await fetch(`/api/dashboard/games/${gameId}/trigger_voting`, {
                     method: 'POST',
                     headers: { 'Authorization': `tma ${initData}` }
                 });
                 if (res.ok) {
-                    alert("✅ Голосование за MVP успешно открыто в группе!");
+                    alert("✅ MVP voting opened in the group!");
                     fetchVotes();
                 } else {
                     const err = await res.json();
-                    alert("Ошибка: " + (err.detail || "Не удалось открыть"));
+                    alert("Error: " + (err.detail || "Failed to open"));
                 }
             } catch (e) {
-                alert("Ошибка: " + e.message);
+                alert("Error: " + e.message);
             }
         }
 
@@ -319,7 +319,7 @@
             const btn = document.querySelector('.submit-btn');
             if (btn) {
                 btn.disabled = true;
-                btn.innerText = "⏳ Сохранение...";
+                btn.innerText = "⏳ Saving...";
             }
 
             const scoreA = parseInt(document.getElementById('score-a').value) || 0;
@@ -354,7 +354,7 @@
                 });
 
                 if (response.ok) {
-                    alert("Матч завершен!");
+                    alert("Event finished!");
                     window.parent.postMessage('closeIframe', '*');
                 } else {
                     let errText = "Unknown error";
@@ -367,14 +367,14 @@
                     alert(`Error: ${errText}`);
                     if (btn) {
                         btn.disabled = false;
-                        btn.innerText = "Завершить матч";
+                        btn.innerText = "Finish Event";
                     }
                 }
             } catch (e) {
                 alert(`Network Error: ${e.message}`);
                 if (btn) {
                     btn.disabled = false;
-                    btn.innerText = "Завершить матч";
+                    btn.innerText = "Finish Event";
                 }
             }
         }
@@ -474,21 +474,21 @@
 
         
         async function triggerVotingNow() {
-            if (!confirm("🏆 Открыть голосование за MVP в группе сейчас?")) return;
+            if (!confirm("🏆 Open MVP voting in the group now?")) return;
             try {
                 const res = await fetch(`/api/dashboard/games/${gameId}/trigger_voting`, {
                     method: 'POST',
                     headers: { 'Authorization': `tma ${initData}` }
                 });
                 if (res.ok) {
-                    alert("✅ Голосование за MVP успешно открыто в группе!");
+                    alert("✅ MVP voting opened in the group!");
                     fetchVotes();
                 } else {
                     const err = await res.json();
-                    alert("Ошибка: " + (err.detail || "Не удалось открыть"));
+                    alert("Error: " + (err.detail || "Failed to open"));
                 }
             } catch (e) {
-                alert("Ошибка: " + e.message);
+                alert("Error: " + e.message);
             }
         }
 

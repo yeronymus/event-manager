@@ -339,7 +339,7 @@ async def test_get_group_game_number_sequential_and_cancelled(session: AsyncSess
     1. Active/finished games increment sequential number: 1..18.
     2. Cancelled games (19..43) are excluded from the sequential count.
     3. Game #44 is correctly numbered as 19, resolving the bug:
-       'Почему-то после 18-ой игры начинается 44-ая'.
+       'Why does game 44 follow game 18 in the same group'.
     """
     creator, chat = await setup_base_entities(session)
 
@@ -570,19 +570,19 @@ async def test_format_single_team_explicit_sub(session: AsyncSession):
         has_active_gk_b=True,
     )
 
-    alish = User(user_id=-1001, full_name="Alish (Guest)", player_position=Position.CB)
-    dias = User(user_id=5001, full_name="Dias August", player_position=Position.LW)
-    # Explicitly put Alish (originally CB) into SUB, and keep Dias (LW) in main squad
-    s_alish = Signup(
+    guest_sub = User(user_id=-1001, full_name="Guest Alpha", player_position=Position.CB)
+    starter = User(user_id=5001, full_name="Player Beta", player_position=Position.LW)
+    # Explicitly put Guest Alpha (originally CB) into SUB, and keep Player Beta (LW) in main squad
+    s_guest = Signup(
         game_id=game.id,
-        user_id=alish.user_id,
+        user_id=guest_sub.user_id,
         status=SignupStatus.ACTIVE,
         team=Team.B,
         position=Position.SUB,
     )
-    s_dias = Signup(
+    s_starter = Signup(
         game_id=game.id,
-        user_id=dias.user_id,
+        user_id=starter.user_id,
         status=SignupStatus.ACTIVE,
         team=Team.B,
         position=Position.LW,
@@ -590,7 +590,7 @@ async def test_format_single_team_explicit_sub(session: AsyncSession):
 
     text = _format_single_team(
         game=game,
-        signups=[(s_alish, alish), (s_dias, dias)],
+        signups=[(s_guest, guest_sub), (s_starter, starter)],
         team_enum=Team.B,
         team_name="Green",
         needed_gk=False,
@@ -598,7 +598,7 @@ async def test_format_single_team_explicit_sub(session: AsyncSession):
     )
 
     sub_idx = text.index("--- замена ---")
-    dias_idx = text.index("Dias August")
-    alish_idx = text.index("Alish (Guest)")
-    assert dias_idx < sub_idx < alish_idx
+    starter_idx = text.index("Player Beta")
+    guest_idx = text.index("Guest Alpha")
+    assert starter_idx < sub_idx < guest_idx
 

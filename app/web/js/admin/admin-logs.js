@@ -145,7 +145,7 @@ function renderBotLogsList() {
     if (!listEl) return;
 
     if (!botLogsItems.length) {
-        const emptyText = escapeHtml(getAdminText('bot_logs_empty', 'Сообщений пока нет.'));
+        const emptyText = escapeHtml(getAdminText('bot_logs_empty', 'No messages yet.'));
         listEl.innerHTML = `<div class="card" style="padding:20px; text-align:center; color:var(--text-muted);">${emptyText}</div>`;
         return;
     }

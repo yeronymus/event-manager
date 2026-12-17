@@ -27,7 +27,7 @@ async function loadGroupCommunity(chatId) {
         renderCommunityPlayers();
     } catch (e) {
         if (listEl) {
-            listEl.innerHTML = `<p style="text-align:center;color:var(--danger);padding:30px">${getAdminText('Failed to load community analytics: ', 'Ошибка загрузки аналитики состава: ') + e.message}</p>`;
+            listEl.innerHTML = `<p style="text-align:center;color:var(--danger);padding:30px">${getAdminText('Failed to load community analytics: ') + e.message}</p>`;
         }
     }
 }
@@ -104,7 +104,7 @@ function renderCommunityPlayers() {
     }
     
     if (filtered.length === 0) {
-        listEl.innerHTML = `<p style="text-align:center;color:var(--text-muted);padding:30px">${getAdminText('No players found.', 'Игроки не найдены.')}</p>`;
+        listEl.innerHTML = `<p style="text-align:center;color:var(--text-muted);padding:30px">${getAdminText('No participants found.')}</p>`;
         return;
     }
     
@@ -121,19 +121,19 @@ function renderCommunityPlayers() {
         let tagHtml = '';
         if (!isInChat) {
             if (p.chat_status === 'kicked') {
-                tagHtml = `<span class="community-tag-dormant" style="background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4);">⛔ ${getAdminText('tag_kicked', 'Кикнут')}</span>`;
+                tagHtml = `<span class="community-tag-dormant" style="background: rgba(239, 68, 68, 0.22); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4);">⛔ ${getAdminText('tag_kicked', 'Kicked')}</span>`;
             } else {
-                tagHtml = `<span class="community-tag-dormant" style="background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35);">🚪 ${getAdminText('tag_left', 'Вышел сам')}</span>`;
+                tagHtml = `<span class="community-tag-dormant" style="background: rgba(148, 163, 184, 0.18); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.35);">🚪 ${getAdminText('tag_left', 'Left')}</span>`;
             }
         } else if (!isRegistered) {
-            tagHtml = `<span class="community-tag-dormant" style="background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);">👻 ${getAdminText('Unregistered', 'Не в боте')}</span>`;
+            tagHtml = `<span class="community-tag-dormant" style="background: rgba(168, 85, 247, 0.2); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.35);">👻 ${getAdminText('Unregistered')}</span>`;
             if (dmSentUserIds.has(p.user_id)) {
-                tagHtml += ` <span class="community-tag-dormant" style="background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);">✅ Бот написал в ЛС</span>`;
+                tagHtml += ` <span class="community-tag-dormant" style="background: rgba(16, 185, 129, 0.18); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);">✅ Bot sent DM</span>`;
             } else if (dmBlockedUserIds.has(p.user_id)) {
-                tagHtml += ` <span class="community-tag-dormant" style="background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4);">⚠️ Не получил (написать вручную)</span>`;
+                tagHtml += ` <span class="community-tag-dormant" style="background: rgba(245, 158, 11, 0.18); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4);">⚠️ Not delivered (contact manually)</span>`;
             }
         } else if (p.is_core) {
-            tagHtml = `<span class="community-tag-core">⭐ ${getAdminText('Core', 'Костяк')} • ${p.games_last_4_weeks} ${getAdminText('stat_in_4w')}</span>`;
+            tagHtml = `<span class="community-tag-core">⭐ ${getAdminText('Core')} • ${p.games_last_4_weeks} ${getAdminText('stat_in_4w')}</span>`;
         } else if (p.is_dormant) {
             const daysText = p.days_since_last_game !== null ? getAdminText('stat_days_ago', { days: p.days_since_last_game }) : getAdminText('stat_never_played');
             tagHtml = `<span class="community-tag-dormant">⏳ ${daysText}</span>`;
@@ -159,25 +159,25 @@ function renderCommunityPlayers() {
                <span>MVP: <b>${p.total_mvps}</b></span>
                <span>•</span>
                <span style="color: #60a5fa;">ELO: <b>${p.rating}</b></span>`
-            : `<span style="color: var(--text-muted); font-size: 0.8rem;">${getAdminText('In Telegram chat, not registered in bot', 'В чате группы, ещё не запустил бота')}</span>`;
+            : `<span style="color: var(--text-muted); font-size: 0.8rem;">${getAdminText('In Telegram chat, not registered in bot')}</span>`;
 
         let actionBtnHtml = '';
         if (isRegistered) {
             actionBtnHtml = `<button class="community-profile-btn" onclick="openPlayerModal(${p.user_id})">${profileBtnText}</button>`;
         } else {
-            const botHint = lastBotStartUrl ? `(${lastBotStartUrl} — нажми Start и заполни пару полей)` : '(нажми /start и заполни пару полей)';
+            const botHint = lastBotStartUrl ? `(${lastBotStartUrl} — press Start and complete registration)` : '(press /start and complete registration)';
             const warnDmText = encodeURIComponent(
-                `Привет! Зарегистрируйся, пожалуйста, в нашем футбольном боте ${botHint}, иначе при чистке состава мы будем вынуждены удалить тебя из группы 🙏`
+                `Hi! Please register in our community bot ${botHint}, otherwise you may be removed during roster cleanup.`
             );
             const chatUrl = p.username ? `https://t.me/${p.username}?text=${warnDmText}` : `tg://user?id=${p.user_id}`;
             const safeJsName = (p.full_name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
             const kickBtnHtml = isInChat
-                ? `<button class="community-profile-btn" onclick="kickPlayerFromGroup(${p.user_id}, '${safeJsName}')" title="${getAdminText('btn_kick_group', 'Кикнуть из группы')}" style="padding: 6px 9px; background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.38);">👢 ${getAdminText('btn_kick_short', 'Кик')}</button>`
+                ? `<button class="community-profile-btn" onclick="kickPlayerFromGroup(${p.user_id}, '${safeJsName}')" title="${getAdminText('btn_kick_group', 'Remove from group')}" style="padding: 6px 9px; background: rgba(239, 68, 68, 0.18); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.38);">👢 ${getAdminText('btn_kick_short', 'Kick')}</button>`
                 : '';
             actionBtnHtml = `
                 <div style="display:flex; gap:5px; align-items:center; flex-shrink:0; flex-wrap:wrap; justify-content:flex-end;">
-                    <button class="community-profile-btn" onclick="openPlayerModal(${p.user_id})" title="${getAdminText('lbl_admin_note', 'Заметка')}" style="padding: 6px 9px;">📝</button>
-                    <a href="${chatUrl}" target="_blank" class="community-profile-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35);">💬 ${getAdminText('Write', 'Написать')}</a>
+                    <button class="community-profile-btn" onclick="openPlayerModal(${p.user_id})" title="${getAdminText('lbl_admin_note', 'Note')}" style="padding: 6px 9px;">📝</button>
+                    <a href="${chatUrl}" target="_blank" class="community-profile-btn" style="text-decoration:none; display:inline-flex; align-items:center; gap:4px; background: rgba(59, 130, 246, 0.2); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35);">💬 ${getAdminText('Message')}</a>
                     ${kickBtnHtml}
                 </div>`;
         }
@@ -241,10 +241,10 @@ async function openPlayerModal(userId) {
         let metaText = `${data.username ? '@' + data.username + ' • ' : ''}${data.position || (data.is_registered === false ? '—' : 'CM')}`;
         if (data.is_in_chat === false) {
             metaText += data.chat_status === 'kicked'
-                ? ` • ⛔ ${getAdminText('tag_kicked', 'Кикнут')}`
-                : ` • 🚪 ${getAdminText('tag_left', 'Вышел сам')}`;
+                ? ` • ⛔ ${getAdminText('tag_kicked', 'Kicked')}`
+                : ` • 🚪 ${getAdminText('tag_left', 'Left')}`;
         } else if (data.is_registered === false) {
-            metaText += ` • 👻 ${getAdminText('Unregistered', 'Не в боте')}`;
+            metaText += ` • 👻 ${getAdminText('Unregistered')}`;
         }
         document.getElementById('modal-player-meta').textContent = metaText;
         document.getElementById('modal-stat-rating').textContent = data.rating;
@@ -336,7 +336,7 @@ async function savePlayerAdminNote(overrideVal) {
     try {
         const res = await apiCall(`/groups/${currentGroupId}/players/${currentModalUserId}/note`, 'PUT', { note: noteText });
         if (input) input.value = res.admin_note || '';
-        if (statusEl) statusEl.textContent = getAdminText('note_saved', 'Сохранено ✓');
+        if (statusEl) statusEl.textContent = getAdminText('note_saved', 'Saved ✓');
         if (communityData && Array.isArray(communityData.players)) {
             const target = communityData.players.find(p => p.user_id === currentModalUserId);
             if (target) {
@@ -357,21 +357,21 @@ function clearPlayerAdminNote() {
 }
 
 async function copyUnregisteredDmTemplate() {
-    const botHint = lastBotStartUrl ? `(${lastBotStartUrl} — просто нажми Start и заполни пару полей)` : '(просто нажми /start и заполни пару полей)';
-    const text = `Привет! Зарегистрируйся, пожалуйста, в нашем футбольном боте ${botHint}, иначе при ближайшей чистке состава мы будем вынуждены удалить тебя из группы 🙏`;
+    const botHint = lastBotStartUrl ? `(${lastBotStartUrl} — just press Start and complete registration)` : '(just press /start and complete registration)';
+    const text = `Hi! Please register in our community bot ${botHint}, otherwise you may be removed during the next roster cleanup.`;
     try {
         await navigator.clipboard.writeText(text);
-        showAdminToast(getAdminText('DM text copied!', 'Текст для ЛС скопирован!'));
+        showAdminToast(getAdminText('DM text copied!'));
     } catch (_) {
-        prompt(getAdminText('Copy DM text:', 'Скопируйте текст для ЛС:'), text);
+        prompt(getAdminText('Copy DM text:'), text);
     }
 }
 
 async function warnAllUnregistered() {
     if (!currentGroupId) return;
-    const defaultMsg = 'Привет! Зарегистрируйся, пожалуйста, в нашем футбольном боте (нажми /start), иначе нам придётся удалить тебя из группы при чистке состава 🙏';
+    const defaultMsg = 'Hi! Please register in our community bot (press /start), otherwise you may be removed during roster cleanup.';
     const customMsg = prompt(
-        getAdminText('Private DM text (sent only to users who already opened the bot; no group chat spam):', 'Текст для отправки в личку (бот напишет тем, у кого уже открыт диалог с ботом; в общий чат ничего не уйдёт):'),
+        getAdminText('Private DM text (sent only to users who already opened the bot; no group chat spam):'),
         defaultMsg
     );
     if (customMsg === null) return;
@@ -387,7 +387,7 @@ async function warnAllUnregistered() {
 
         const sentNames = (res.dm_sent_users || []).map(u => `${u.full_name}${u.username ? ' (@' + u.username + ')' : ''}`).join(', ');
         alert(
-            `✅ Бот написал в ЛС (${res.dm_sent_count}):\n${sentNames || '—'}\n\n⚠️ Не получили (${res.blocked_count}, не нажимали /start):\nОни отмечены оранжевым бейджем в списке ниже — нажми «💬 Написать» напротив каждого.`
+            `✅ Bot sent DM (${res.dm_sent_count}):\n${sentNames || '—'}\n\n⚠️ Not delivered (${res.blocked_count}, haven't started /start):\nThey are marked with an orange badge below — click "💬 Message" next to each user.`
         );
     } catch (e) {
         alert(e.message || 'Failed to send DMs');
@@ -397,11 +397,8 @@ async function warnAllUnregistered() {
 async function kickPlayerFromGroup(targetUserId, fullName) {
     if (!currentGroupId || !targetUserId) return;
     const reason = prompt(
-        getAdminText(
-            `Remove ${fullName} from the Telegram group? Optional note/reason:`,
-            `Удалить «${fullName}» из Telegram-группы?\nУкажи причину для истории (например: не зарегался в боте, не заплатил):`
-        ),
-        getAdminText('Not registered in bot', 'Не зарегистрировался в боте')
+        getAdminText(`Remove ${fullName} from the Telegram group? Optional note/reason:`),
+        getAdminText('Not registered in bot')
     );
     if (reason === null) return;
 
@@ -441,7 +438,7 @@ async function issueManualCoffeeReward() {
     if (!currentGroupId || !currentModalUserId) return;
     const nameEl = document.getElementById('modal-player-name');
     const name = nameEl ? nameEl.textContent : `User ${currentModalUserId}`;
-    if (!confirm(getAdminText(`Send a 21 Coffee MVP voucher to ${name}?`, `Отправить купон на бесплатный кофе 21 Coffee игроку «${name}»?`))) {
+    if (!confirm(getAdminText(`Send a sponsor MVP voucher to ${name}?`))) {
         return;
     }
     try {
@@ -449,10 +446,7 @@ async function issueManualCoffeeReward() {
             target_user_id: currentModalUserId
         });
         alert(
-            getAdminText(
-                `Voucher ${res.code} issued and sent to player!`,
-                `Купон ${res.code} создан и отправлен игроку в личку бота!`
-            )
+            getAdminText(`Voucher ${res.code} issued and sent to participant!`)
         );
     } catch (e) {
         alert(e.message || 'Failed to issue reward');

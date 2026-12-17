@@ -147,17 +147,9 @@ async def generate_stats_command(max_game_id: int, output_file: str = "FM_Player
                 s["g"] += pg
                 s["logs"][g_idx] = f"{pg}g {team_res}"
 
-        # Game 1 special case logic
-        if g["id"] == 1:
-            update_p(w_team, "W", 10, idx)
-            draw_players = ["Arsen Kudaibergen", "Aidyn Galymbekov", "Umid Kamilov", "Daryn Bakyrkhan", "Zhanibek Xenbek", "Aktan Abdullaatov"]
-            remaining_l = [p for p in l_team if p not in draw_players]
-            update_p(draw_players, "D", 0, idx)
-            update_p(remaining_l, "L", -5, idx)
-        else:
-            update_p(w_team, "W", 10, idx)
-            update_p(l_team, "L", -5, idx)
-            update_p(d_team, "D", 0, idx)
+        update_p(w_team, "W", 10, idx)
+        update_p(l_team, "L", -5, idx)
+        update_p(d_team, "D", 0, idx)
 
         for p in g.get("mvp", []):
             if p in stats: stats[p]["mvp"] += 1; stats[p]["elo"] += 5

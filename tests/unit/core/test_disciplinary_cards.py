@@ -215,7 +215,7 @@ async def test_get_my_profile_returns_active_card(session):
 
 @pytest.mark.asyncio
 async def test_auto_sync_username_on_bot_interaction(session):
-    user = User(user_id=400, username="old_handle", full_name="Adok Old", player_position=Position.ST)
+    user = User(user_id=400, username="old_handle", full_name="Member Old", player_position=Position.ST)
     session.add(user)
     await session.commit()
 
@@ -229,8 +229,8 @@ async def test_auto_sync_username_on_bot_interaction(session):
     # Mock Telegram event with new username
     tg_user = MagicMock()
     tg_user.id = 400
-    tg_user.username = "adok0625"
-    tg_user.full_name = "Adok New"
+    tg_user.username = "member_new_handle"
+    tg_user.full_name = "Member New"
     tg_user.is_bot = False
 
     event = MagicMock()
@@ -244,5 +244,5 @@ async def test_auto_sync_username_on_bot_interaction(session):
 
     # User in DB must now have updated username and full_name
     await session.refresh(user)
-    assert user.username == "adok0625"
-    assert user.full_name == "Adok New"
+    assert user.username == "member_new_handle"
+    assert user.full_name == "Member New"

@@ -164,15 +164,15 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_sessio
     )
     traveler1 = User(
         user_id=6001,
-        full_name="Melih Traveler",
-        username="melih",
+        full_name="Traveler One",
+        username="traveler_one",
         player_position=Position.FWD,
         has_multisport_card=True,
     )
     traveler2 = User(
         user_id=6002,
-        full_name="Filip Traveler",
-        username="filip",
+        full_name="Traveler Two",
+        username="traveler_two",
         player_position=Position.DEF,
         has_multisport_card=False,
     )
@@ -204,7 +204,7 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_sessio
         [
             ChatAdmin(chat_id=-1009001, user_id=5001),
             ChatAdmin(chat_id=-1009002, user_id=5001),
-            ChatMember(chat_id=-1009002, user_id=6001, full_name="Melih Traveler", username="melih", is_registered=True),
+            ChatMember(chat_id=-1009002, user_id=6001, full_name="Traveler One", username="traveler_one", is_registered=True),
             PlayerProfile(chat_id=-1009002, user_id=6001, rating=100, games_played=0, stats_matches=0),
             PlayerProfile(chat_id=-1009002, user_id=6002, rating=100, games_played=0, stats_matches=0),
         ]
@@ -301,7 +301,7 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_sessio
     # Verify encrypted record exists in ShadowIdentityVault
     vault_row = await db_session.get(ShadowIdentityVault, anon_res["vault_id"])
     assert vault_row is not None
-    assert "Melih Traveler" not in vault_row.encrypted_payload  # Ciphertext only!
+    assert "Traveler One" not in vault_row.encrypted_payload  # Ciphertext only!
 
     # Restore user from ShadowIdentityVault when they return
     restore_res = await restore_group_member(
@@ -313,8 +313,8 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_sessio
     assert restore_res["status"] == "restored"
     await db_session.refresh(traveler1)
     assert traveler1.is_anonymized is False
-    assert traveler1.full_name == "Melih Traveler"
-    assert traveler1.username == "melih"
+    assert traveler1.full_name == "Traveler One"
+    assert traveler1.username == "traveler_one"
 
     # 6. Verify RLS Context Manager and session variable helper
     with TenantRLSContext(tenant_id=-1009002, is_superadmin=False):

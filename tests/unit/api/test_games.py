@@ -16,11 +16,11 @@ async def test_leave_game_triggers_event_bus():
         mock_uow_cls.return_value = mock_uow
         
         # User 123 leaves game 1, no one promoted
-        mock_leave.return_value = (True, "Вы выписались.", None)
+        mock_leave.return_value = (True, "You left the event.", None)
         
         res = await leave_game(game_id=1, background_tasks=background_tasks, user_id=123)
         assert res["success"] is True
-        assert res["message"] == "Вы выписались."
+        assert res["message"] == "You left the event."
         
         # Execute background tasks
         await background_tasks()
@@ -44,7 +44,7 @@ async def test_join_game_triggers_event_bus():
         mock_uow_cls.return_value = mock_uow
         
         mock_signup = MagicMock(id=10, game_id=1, user_id=123)
-        mock_join_res = MagicMock(success=True, signup=mock_signup, is_reserve=False, message="Вы записаны!")
+        mock_join_res = MagicMock(success=True, signup=mock_signup, is_reserve=False, message="You are signed up!")
         mock_join.return_value = mock_join_res
         
         res = await join_game(game_id=1, background_tasks=background_tasks, user_id=123)

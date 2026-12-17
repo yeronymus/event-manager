@@ -410,9 +410,8 @@ async function renderProfile(forceRefresh = false) {
 
 window.editProfileName = function(currentName) {
     closeModal();
-    const lang = (window.i18n && window.i18n.getLang ? window.i18n.getLang() : localStorage.getItem('webapp_lang')) || 'en';
-    const title = lang === 'ru' ? 'Изменить имя' : (lang === 'cs' ? 'Změnit jméno' : 'Edit Display Name');
-    const saveLbl = lang === 'ru' ? 'Сохранить' : (lang === 'cs' ? 'Uložit' : 'Save');
+    const title = t('btn_change_name') !== 'btn_change_name' ? t('btn_change_name') : 'Edit Display Name';
+    const saveLbl = t('btn_save') !== 'btn_save' ? t('btn_save') : 'Save';
     const safeVal = String(currentName || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
     const modalHtml = `
@@ -869,7 +868,7 @@ window.showGameDetails = async function(gameId) {
         
     } catch (e) {
         console.error("Game details error:", e);
-        if (tg && tg.showAlert) tg.showAlert('Ошибка: ' + e.message);
+        if (tg && tg.showAlert) tg.showAlert('Error: ' + e.message);
     } finally {
         loader.style.display = 'none';
     }

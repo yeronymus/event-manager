@@ -33,7 +33,7 @@ async function loadSponsorMetricsPanel() {
         const loyaltyMembers = data.loyalty_members || [];
         let loyaltyHtml = '';
         if (loyaltyMembers.length === 0) {
-            loyaltyHtml = `<p style="color:var(--text-muted); font-size:0.82rem; text-align:center; padding:14px;">${getAdminText('No linked loyalty cards yet. When a player wins MVP, the bot sends them the Bondus registration guide and saves their card name here.', 'Пока нет привязанных карт лояльности. Когда игрок выигрывает MVP, бот отправляет ему инструкцию Bondus и сохраняет имя его карты здесь.')}</p>`;
+            loyaltyHtml = `<p style="color:var(--text-muted); font-size:0.82rem; text-align:center; padding:14px;">${getAdminText('No linked loyalty cards yet. When a participant wins MVP, the bot sends them the Bondus registration guide and saves their card name here.')}</p>`;
         } else {
             loyaltyHtml = loyaltyMembers.map(m => `
                 <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-radius:10px; background:rgba(255,255,255,0.03); border:1px solid var(--border-color); margin-bottom:8px;">
@@ -42,7 +42,7 @@ async function loadSponsorMetricsPanel() {
                             ☕ ${escapeHtml(m.full_name)} ${m.username ? `<span style="color:var(--text-muted); font-weight:400;">@${escapeHtml(m.username)}</span>` : ''}
                         </div>
                         <div style="font-size:0.76rem; color:var(--text-muted); margin-top:3px;">
-                            ${getAdminText('Bondus Card Name:', 'Имя карты (Bondus):')} <b style="color:#fcd34d;">${escapeHtml(m.loyalty_card_name)}</b>
+                            ${getAdminText('Bondus Card Name:')} <b style="color:#fcd34d;">${escapeHtml(m.loyalty_card_name)}</b>
                         </div>
                     </div>
                     <span style="font-size:0.74rem; color:#34d399; border:1px solid rgba(52,211,153,0.4); padding:2px 8px; border-radius:8px;">✓ Linked</span>
@@ -59,7 +59,7 @@ async function loadSponsorMetricsPanel() {
                     <div style="font-size:0.82rem; color:#fde68a; margin-top:2px;">${escapeHtml(banner.text)}</div>
                     <div style="font-size:0.75rem; color:#d6d3d1; margin-top:2px;">${escapeHtml(banner.subtitle || '')}</div>
                 </div>
-                <a href="${banner.link || 'https://www.instagram.com/21coffeecz/'}" target="_blank" style="text-decoration:none; padding:7px 12px; border-radius:999px; background:linear-gradient(135deg,#f59e0b,#d97706); color:#111; font-weight:800; font-size:0.78rem;">${escapeHtml(banner.cta_text || '@21coffeecz ↗')}</a>
+                <a href="${banner.link || '#'}" target="_blank" style="text-decoration:none; padding:7px 12px; border-radius:999px; background:linear-gradient(135deg,#f59e0b,#d97706); color:#111; font-weight:800; font-size:0.78rem;">${escapeHtml(banner.cta_text || 'Visit ↗')}</a>
             </div>
 
             <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; margin-bottom:14px; text-align:center;">
@@ -83,7 +83,7 @@ async function loadSponsorMetricsPanel() {
             ${plHtml}
 
             <div style="margin-top:18px;">
-                <h4 style="margin:0 0 10px 0; font-size:0.9rem; color:#fcd34d;">💳 ${getAdminText('Linked Bondus Loyalty Cards', 'Привязанные карты лояльности (Bondus)')}</h4>
+                <h4 style="margin:0 0 10px 0; font-size:0.9rem; color:#fcd34d;">💳 ${getAdminText('Linked Bondus Loyalty Cards')}</h4>
                 ${loyaltyHtml}
             </div>
         `;

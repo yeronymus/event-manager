@@ -100,7 +100,7 @@ async function updateEventModuleToggle(moduleKey, isChecked) {
                 applyGroupPresetUI(groupsCache[gIdx]);
             }
         }
-        showAdminToast('🧩 Модуль обновлён!');
+        showAdminToast('🧩 Module updated!');
     } catch (err) {
         showAdminToast('Failed to update module: ' + err.message);
     }

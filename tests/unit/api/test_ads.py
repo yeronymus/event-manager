@@ -101,11 +101,11 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     bot_mock.send_message = AsyncMock()
 
     # Case 1: Player has NO loyalty_card_id yet -> receives Bondus onboarding guide with DB name hinted
-    user_new = User(user_id=11, full_name="Alisher Test", username="alish", language="ru")
+    user_new = User(user_id=11, full_name="User Alpha", username="user_alpha", language="en")
     cm_new = ChatMember(
         chat_id=-100999888777,
         user_id=11,
-        full_name="Alisher Test",
+        full_name="User Alpha",
         loyalty_card_id=None,
     )
     session = AsyncMock()
@@ -122,7 +122,7 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
     bot_mock.send_message.assert_awaited_once()
     sent_kwargs = bot_mock.send_message.call_args.kwargs
     assert sent_kwargs["chat_id"] == 11
-    assert "Alisher Test" in sent_kwargs["text"]
+    assert "User Alpha" in sent_kwargs["text"]
     assert "app.bondus.cz" in str(sent_kwargs["reply_markup"])
 
     # Case 2: Owner notification is strictly in English with 1 Free Coffee (no 100 CZK)
@@ -142,11 +142,11 @@ async def test_sponsor_service_bondus_onboarding_and_owner_english_notification(
         chat_id=-100999888777,
         game_num=24,
         player_user_id=11,
-        loyalty_name="Alisher Test",
+        loyalty_name="User Alpha",
         sponsor=sponsor,
     )
     assert sent == 1
     owner_text = bot_mock.send_message.call_args.kwargs["text"]
     assert "1 Free Coffee" in owner_text
     assert "100" not in owner_text
-    assert "Alisher Test" in owner_text
+    assert "User Alpha" in owner_text

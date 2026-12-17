@@ -68,7 +68,7 @@
         Personal app language. Group match posts use the language set by the admin in group settings.
     </div>
 
-    <div id="loader">Загрузка...</div>
+    <div id="loader">Loading...</div>
     <div id="form-content" style="display:none;">
         <div class="form-group">
             <label for="date_time" data-i18n="lbl_datetime">Date and Time</label>
@@ -174,7 +174,7 @@
 
         async function loadGame() {
             if (!gameId) {
-                document.getElementById('loader').innerText = "Ошибка: ID игры не указан";
+                document.getElementById('loader').innerText = "Error: Event ID not specified";
                 return;
             }
 
@@ -218,10 +218,10 @@
                     document.getElementById('loader').style.display = 'none';
                     document.getElementById('form-content').style.display = 'block';
                 } else {
-                    document.getElementById('loader').innerText = "Ошибка загрузки игры";
+                    document.getElementById('loader').innerText = "Failed to load event";
                 }
             } catch (e) {
-                document.getElementById('loader').innerText = "Ошибка сети: " + e.message;
+                document.getElementById('loader').innerText = "Network error: " + e.message;
             }
         }
 
@@ -233,13 +233,13 @@
             const maxPlayers = maxPlayersInput.value;
 
             if (!dateTime || !location) {
-                tg.showAlert("Заполните обязательные поля!");
+                tg.showAlert("Please fill in all required fields!");
                 return;
             }
 
             const btn = document.getElementById('submitBtn');
             btn.disabled = true;
-            btn.innerText = "Сохранение...";
+            btn.innerText = "Saving...";
 
             try {
                 const payload = {
@@ -264,17 +264,17 @@
                 });
 
                 if (response.ok) {
-                    tg.showAlert("Игра обновлена!");
+                    tg.showAlert("Event updated!");
                     tg.close();
                 } else {
                     const error = await response.json();
-                    tg.showAlert("Ошибка: " + (error.detail || "Unknown error"));
+                    tg.showAlert("Error: " + (error.detail || "Unknown error"));
                 }
             } catch (e) {
-                tg.showAlert("Ошибка сети: " + e.message);
+                tg.showAlert("Network error: " + e.message);
             } finally {
                 btn.disabled = false;
-                btn.innerText = "Сохранить изменения";
+                btn.innerText = "Save Changes";
             }
         }
     </script>

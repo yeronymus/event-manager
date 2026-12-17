@@ -42,7 +42,7 @@ async def test_send_pre_game_reminder_task_formats_mentions_and_respect_note():
                 assert "Almas" in sent_text
                 # 2. Warm-up time (20 minutes before 20:00)
                 assert "20 минут" in sent_text
-                # 3. User requested respectful phrase: "Уважайте своё и чужое время."
+                # 3. Respectful reminder phrase in Russian locale
                 assert "Уважайте своё и чужое время" in sent_text
 
 

@@ -26,9 +26,9 @@ def get_multiselect_keyboard(selected: list[str]) -> InlineKeyboardMarkup:
     buttons.append([create_btn("LW"), create_btn("FWD"), create_btn("RW")])
     
     if selected:
-        buttons.append([InlineKeyboardButton(text="✅ Готово / Done", callback_data="done_alt_pos")])
+        buttons.append([InlineKeyboardButton(text="✅ Done", callback_data="done_alt_pos")])
     
-    buttons.append([InlineKeyboardButton(text="🔙 Назад / Back", callback_data="back_to_edit_menu")])
+    buttons.append([InlineKeyboardButton(text="🔙 Back", callback_data="back_to_edit_menu")])
         
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
@@ -61,7 +61,7 @@ def get_primary_select_keyboard(available: list[str]) -> InlineKeyboardMarkup:
         if row:
             buttons.append(row)
             
-    buttons.append([InlineKeyboardButton(text="🔙 Назад / Back", callback_data="back_to_edit_menu")])
+    buttons.append([InlineKeyboardButton(text="🔙 Back", callback_data="back_to_edit_menu")])
             
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
@@ -180,7 +180,7 @@ def get_edit_choice_keyboard(lang: str = "en") -> InlineKeyboardMarkup:
         [InlineKeyboardButton(text=t("btn_change_name", locale=lang), callback_data="edit_name")],
         [InlineKeyboardButton(text=t("btn_change_position", locale=lang), callback_data="edit_position")],
         [InlineKeyboardButton(text=t("btn_change_alt_positions", locale=lang), callback_data="edit_alt_positions")],
-        [InlineKeyboardButton(text="🌐 Change Language / Сменить язык", callback_data="change_user_lang")],
+        [InlineKeyboardButton(text="🌐 Change Language", callback_data="change_user_lang")],
         [InlineKeyboardButton(text=t("btn_cancel", locale=lang), callback_data="edit_cancel")]
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)

@@ -187,7 +187,7 @@ async def warn_unregistered_group_members(
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text="⚽ Зарегистрироваться в боте (/start)",
+                    text="📝 Register with the bot (/start)",
                     url=start_url,
                 )
             ]
@@ -196,8 +196,8 @@ async def warn_unregistered_group_members(
 
     dm_text = (
         ((payload.custom_message if payload else None) or "").strip()
-        or "Привет! Зарегистрируйся, пожалуйста, в нашем футбольном боте (нажми /start), "
-        "иначе нам придётся удалить тебя из группы при чистке состава 🙏"
+        or "Hi! Please register in our community bot (press /start), "
+        "otherwise you may be removed during roster cleanup."
     )
 
     dm_sent_count = 0

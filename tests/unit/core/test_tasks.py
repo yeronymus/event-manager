@@ -81,8 +81,8 @@ async def test_send_voting_message_russian(mock_get_keyboard, mock_bot, mock_ses
     chat = Chat(chat_id=-1002, title="Russian Chat", language=Language.ru)
     session.get.return_value = chat
     
-    user_a = User(user_id=10, full_name="Игрок А")
-    user_b = User(user_id=20, full_name="Игрок Б")
+    user_a = User(user_id=10, full_name="Player A")
+    user_b = User(user_id=20, full_name="Player B")
     mock_players_res = MagicMock()
     mock_players_res.all.return_value = [(user_a, Team.A), (user_b, Team.B)]
     session.execute.side_effect = [mock_game_res, mock_players_res]
@@ -254,17 +254,17 @@ async def test_calculate_mvp_with_runners_up_ru(mock_bot, mock_session_maker):
 
     mock_users_res = MagicMock()
     mock_users_res.all.return_value = [
-        (101, "Иван Победитель"),
-        (102, "Алексей Второй"),
-        (103, "Дмитрий Третий"),
-        (201, "Петр Лучший"),
+        (101, "Winner One"),
+        (102, "Runner Two"),
+        (103, "Third Place"),
+        (201, "Best Player"),
     ]
 
     mock_stat_res = MagicMock()
     mock_stat_res.scalar_one_or_none.return_value = None
 
-    u101 = User(user_id=101, full_name="Иван Победитель", rating=100)
-    u201 = User(user_id=201, full_name="Петр Лучший", rating=100)
+    u101 = User(user_id=101, full_name="Winner One", rating=100)
+    u201 = User(user_id=201, full_name="Best Player", rating=100)
     session.get.side_effect = lambda model, uid: {
         Game: game,
         Chat: chat,
@@ -300,25 +300,25 @@ async def test_calculate_mvp_with_runners_up_ru(mock_bot, mock_session_maker):
 
     # Assert Russian header
     assert "Итоги голосования за MVP" in call_text
-    assert "Иван Победитель" in call_text
+    assert "Winner One" in call_text
     # Assert runner-ups with proper Russian grammar (3 -> 3 голоса, 1 -> 1 голос)
-    assert "Алексей Второй — 3 голоса" in call_text
-    assert "Дмитрий Третий — 1 голос" in call_text
-    assert "Петр Лучший" in call_text
+    assert "Runner Two — 3 голоса" in call_text
+    assert "Third Place — 1 голос" in call_text
+    assert "Best Player" in call_text
 
 
 def test_mvp_tiebreaker_votes_then_goals_then_alphabetical():
     from app.core.domain.mvp import rank_team_mvp_candidates, select_team_mvp_winner
 
-    # Match #26 Team A scenario — 4 players tied at 2 votes, Zhanibek has 2 goals -> wins
+    # Tiebreaker scenario — 4 players tied at 2 votes, Player Beta has 2 goals -> wins
     votes = {1: 2, 2: 2, 3: 2, 4: 2, 5: 1}
     goals = {1: 0, 2: 2, 3: 0, 4: 0, 5: 3}
     names = {
-        1: "Dias August",
-        2: "Zhanibek Xenbek",
-        3: "Adok",
-        4: "Ali Ashyr",
-        5: "Nurkabyl Sharipbay",
+        1: "Player Alpha",
+        2: "Player Beta",
+        3: "Player Gamma",
+        4: "Player Delta",
+        5: "Player Epsilon",
     }
     assert select_team_mvp_winner(votes, goals, names) == 2
     ranked = rank_team_mvp_candidates(votes, goals, names)
@@ -328,5 +328,5 @@ def test_mvp_tiebreaker_votes_then_goals_then_alphabetical():
     # Votes and goals both tied -> alphabetical by full_name
     votes2 = {10: 3, 20: 3}
     goals2 = {10: 1, 20: 1}
-    names2 = {10: "Zhanibek", 20: "Adok"}
+    names2 = {10: "Player Zeta", 20: "Player Alpha"}
     assert select_team_mvp_winner(votes2, goals2, names2) == 20

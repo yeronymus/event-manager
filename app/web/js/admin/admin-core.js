@@ -1,14 +1,13 @@
-function getAdminText(keyOrEn, ruFallbackOrParams, params) {
-    const lang = localStorage.getItem('webapp_lang') || 'en';
+function getAdminText(keyOrEn, fallbackOrParams, params) {
     if (window.i18n && window.i18n.t) {
-        const p = (ruFallbackOrParams && typeof ruFallbackOrParams === 'object') ? ruFallbackOrParams : params;
+        const p = (fallbackOrParams && typeof fallbackOrParams === 'object') ? fallbackOrParams : params;
         const translated = window.i18n.t(keyOrEn, p);
         if (translated && translated !== keyOrEn) {
             return translated;
         }
     }
-    if (typeof ruFallbackOrParams === 'string') {
-        return lang === 'ru' ? ruFallbackOrParams : keyOrEn;
+    if (typeof fallbackOrParams === 'string') {
+        return fallbackOrParams;
     }
     return keyOrEn;
 }
