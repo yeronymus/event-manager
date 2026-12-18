@@ -18,6 +18,7 @@ from app.core.domain.tenant_policy import (
 from app.core.i18n import normalize_locale_code
 from app.core.repositories.user_repository import UserRepository
 from app.core.services.cache import cache_service
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.db.database import get_session
 from app.db.models import (
     Chat,
@@ -387,9 +388,13 @@ async def get_leaderboard(
     ).subquery()
 
     profiles = await session.execute(
-        select(PlayerProfile, goals_sub.c.total_goals, User)
+        select(PlayerProfile, goals_sub.c.total_goals, User, ChatMember)
         .join(User, User.user_id == PlayerProfile.user_id)
         .outerjoin(goals_sub, PlayerProfile.user_id == goals_sub.c.user_id)
+        .outerjoin(
+            ChatMember,
+            (ChatMember.user_id == User.user_id) & (ChatMember.chat_id == PlayerProfile.chat_id),
+        )
         .where(PlayerProfile.chat_id.in_(chat_ids))
         .order_by(
             desc(PlayerProfile.rating),
@@ -401,12 +406,22 @@ async def get_leaderboard(
     )
 
     result = []
-    for p, goals, user in profiles.all():
+    for row in profiles.all():
+        if len(row) == 4:
+            p, goals, user, cm = row
+        else:
+            p, goals, user = row
+            cm = None
         if user:
+            eff_name = (
+                cm.full_name
+                if (cm is not None and is_anonymized_alias(getattr(cm, "full_name", None)))
+                else user.full_name
+            )
             result.append(
                 {
                     "user_id": user.user_id,
-                    "name": user.full_name,
+                    "name": eff_name,
                     "rating": p.rating,
                     "games": p.games_played,
                     "goals": int(goals or 0),

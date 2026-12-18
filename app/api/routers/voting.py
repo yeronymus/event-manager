@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.db.database import get_session
-from app.db.models import Signup, SignupStatus, Team, Vote, User
+from app.db.models import ChatMember, Game, Signup, SignupStatus, Team, User, Vote
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.api.auth import validate_init_data, get_user_from_init_data
 from app.api.schemas import VoteRequest
 from app.config import settings
@@ -40,24 +41,37 @@ async def get_vote_data(
          raise HTTPException(status_code=403, detail="Only active players can vote")
 
     result = await session.execute(
-        select(User, Signup)
+        select(User, Signup, ChatMember)
         .join(Signup)
+        .join(Game, Game.id == Signup.game_id)
+        .outerjoin(
+            ChatMember,
+            (ChatMember.user_id == User.user_id) & (ChatMember.chat_id == Game.chat_id),
+        )
         .where(Signup.game_id == game_id, Signup.status == SignupStatus.ACTIVE)
     )
     all_players = result.all()
-    
-    team_a = [
-        {"id": u.user_id, "name": u.full_name, "position": s.position.value if s.position else u.player_position.value}
-        for u, s in all_players if s.team == Team.A
-    ]
-    team_b = [
-        {"id": u.user_id, "name": u.full_name, "position": s.position.value if s.position else u.player_position.value}
-        for u, s in all_players if s.team == Team.B
-    ]
-    team_c = [
-        {"id": u.user_id, "name": u.full_name, "position": s.position.value if s.position else u.player_position.value}
-        for u, s in all_players if s.team == Team.C
-    ]
+
+    def _serialize_vote_player(row):
+        if len(row) == 3:
+            u, s, cm = row
+        else:
+            u, s = row
+            cm = None
+        eff_name = (
+            cm.full_name
+            if (cm is not None and is_anonymized_alias(getattr(cm, "full_name", None)))
+            else u.full_name
+        )
+        return {
+            "id": u.user_id,
+            "name": eff_name,
+            "position": s.position.value if s.position else u.player_position.value,
+        }
+
+    team_a = [_serialize_vote_player(row) for row in all_players if row[1].team == Team.A]
+    team_b = [_serialize_vote_player(row) for row in all_players if row[1].team == Team.B]
+    team_c = [_serialize_vote_player(row) for row in all_players if row[1].team == Team.C]
     
     result = await session.execute(
         select(Vote).where(Vote.game_id == game_id, Vote.voter_id == user_id)

@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.services.audit import record_audit_log
 from app.core.services.saas import decrypt_secret_envelope, encrypt_secret_envelope
-from app.db.models import ChatMember, OrganizationMember, Position, ShadowIdentityVault, User
+from app.db.models import Chat, ChatMember, OrganizationMember, Position, ShadowIdentityVault, User
 
 ANONYMIZED_ALIAS_PREFIX = "Former Participant #"
 
@@ -122,6 +122,20 @@ async def archive_and_anonymize_user(
         cm.username = None
         cm.admin_note = None
         cm.loyalty_card_id = None
+
+    if chat_id is not None and not cm_rows:
+        existing_chat = await session.get(Chat, chat_id)
+        if existing_chat is not None:
+            session.add(
+                ChatMember(
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    full_name=alias,
+                    username=None,
+                    status="left",
+                    is_registered=False,
+                )
+            )
 
     for om in org_rows:
         om.work_email = None

@@ -7,6 +7,7 @@ from typing import List, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import get_user_from_header
@@ -18,10 +19,11 @@ from app.core.repositories.vote_repository import VoteRepository
 from app.core.services.audit import record_audit_log
 from app.core.services.game_numbering import clean_location, get_group_game_number
 from app.core.services.roster import PlayerLeftEvent, RosterService
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.core.timezone import format_tenant_dt
 from app.core.uow import UnitOfWork
 from app.db.database import async_session_maker, get_session
-from app.db.models import Chat, Game, Position, Signup, SignupStatus, User
+from app.db.models import Chat, ChatMember, Game, Position, Signup, SignupStatus, User
 
 logger = logging.getLogger(__name__)
 
@@ -73,7 +75,7 @@ class StatusUpdate(BaseModel):
     status: str
 
 
-def _format_game_players(rows, votes_map, notify_logs=None) -> List[PlayerDetailOut]:
+def _format_game_players(rows, votes_map, notify_logs=None, members_map=None) -> List[PlayerDetailOut]:
     """Helper to format the players list from joined query rows."""
     if notify_logs is None:
         notify_logs = {}
@@ -81,11 +83,17 @@ def _format_game_players(rows, votes_map, notify_logs=None) -> List[PlayerDetail
     for signup, user, u_stats in rows:
         v_count = votes_map.get(user.user_id, 0)
         n_log = notify_logs.get(user.user_id, {})
+        cm = members_map.get(user.user_id) if members_map else None
+        eff_name = (
+            cm.full_name
+            if (cm is not None and is_anonymized_alias(getattr(cm, "full_name", None)))
+            else user.full_name
+        )
         players.append(
             PlayerDetailOut(
                 signup_id=signup.id,
                 user_id=user.user_id,
-                full_name=user.full_name,
+                full_name=eff_name,
                 status=signup.status.value,
                 is_paid=signup.is_paid,
                 is_late=bool(getattr(signup, "is_late", False)),
@@ -134,7 +142,9 @@ async def get_game_details(
     except Exception as e:
         logger.warning(f"Failed to fetch notify logs from Redis for game {game_id}: {e}")
 
-    players = _format_game_players(res_rows, votes_map, notify_logs)
+    cm_res = await session.execute(select(ChatMember).where(ChatMember.chat_id == game.chat_id))
+    members_map = {m.user_id: m for m in cm_res.scalars().all()}
+    players = _format_game_players(res_rows, votes_map, notify_logs, members_map=members_map)
     g_num = await get_group_game_number(session, game)
 
     return GameDetailOut(

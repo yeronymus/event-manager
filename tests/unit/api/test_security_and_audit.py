@@ -368,4 +368,49 @@ async def test_round3_tenant_anonymization_read_masking_and_no_revert(session):
     assert cm_a.full_name == alias and cm_a.username is None
     assert cm_b.full_name == "Alice Real"
 
+    # Secondary read endpoints (`users.get_leaderboard`, `rosters.get_game_details`, `voting.get_vote_data`)
+    from sqlalchemy import select
+    from app.api.routers import rosters, users, voting
+    from app.db.models import Team
+
+    # Assign team A to Alice in game_a so `get_vote_data` returns her
+    signup_a = (
+        await session.execute(select(Signup).where(Signup.game_id == game_a.id, Signup.user_id == 9601))
+    ).scalar_one()
+    signup_a.team = Team.A
+    await session.flush()
+
+    lb_a = await users.get_leaderboard(-1009601, user_id=9600, session=session)
+    lb_b = await users.get_leaderboard(-1009602, user_id=9600, session=session)
+    assert next(p["name"] for p in lb_a if p["user_id"] == 9601) == alias
+    assert next(p["name"] for p in lb_b if p["user_id"] == 9601) == "Alice Real"
+
+    with patch("app.api.routers.dashboard.check_admin_rights", new_callable=AsyncMock):
+        roster_a = await rosters.get_game_details(game_a.id, user_id=9600, session=session)
+    assert next(p.full_name for p in roster_a.players if p.user_id == 9601) == alias
+
+    with (
+        patch("app.api.routers.voting.validate_init_data", return_value=True),
+        patch("app.api.routers.voting.get_user_from_init_data", return_value=9601),
+    ):
+        vote_data_a = await voting.get_vote_data(game_id=game_a.id, initData="ok", session=session)
+    assert [p["name"] for p in vote_data_a["team_a"]] == [alias]
+
+    # Archiving a user without a prior ChatMember row creates a tombstone row for Group A
+    bob = User(user_id=9602, full_name="Bob NoCM", username="bob_nocm", player_position=Position.DEF)
+    session.add(bob)
+    await session.flush()
+    bob_arch = await archive_and_anonymize_user(
+        session, user_id=9602, actor_user_id=9600, chat_id=-1009601
+    )
+    bob_cm = (
+        await session.execute(
+            select(ChatMember).where(ChatMember.chat_id == -1009601, ChatMember.user_id == 9602)
+        )
+    ).scalar_one_or_none()
+    assert bob_cm is not None
+    assert bob_cm.status == "left"
+    assert bob_cm.full_name == bob_arch["anonymized_alias"]
+    assert bob_cm.username is None
+
 
