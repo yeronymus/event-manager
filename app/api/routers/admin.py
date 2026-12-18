@@ -309,12 +309,14 @@ async def admin_update_teams(
                             else str(u.language)
                         )
                     from app.bot.i18n import t
+                    from app.core.logging_config import tenant_log_context
 
-                    await _bot.send_message(
-                        uid,
-                        t("promoted_by_admin_msg", locale=user_lang),
-                        parse_mode="HTML",
-                    )
+                    with tenant_log_context(game.chat_id):
+                        await _bot.send_message(
+                            uid,
+                            t("promoted_by_admin_msg", locale=user_lang),
+                            parse_mode="HTML",
+                        )
                 except Exception as e:
                     logger.warning(f"Failed to notify promoted user {uid}: {e}")
 

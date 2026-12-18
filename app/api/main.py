@@ -15,7 +15,6 @@ from sqlalchemy import text
 
 from app.api.routers import admin, ads, dashboard, games, inventory, live, nss, platform, users, voting
 from app.bot.instance import bot
-from app.bot.main import dp, start_bot, stop_bot
 from app.bot.outbound_logger import install_outbound_audit_middleware
 from app.config import settings
 from app.core.logging_config import configure_logging, request_id_var
@@ -54,6 +53,7 @@ async def lifespan(app_instance: FastAPI):
 
         if settings.run_bot:
             import asyncio
+            from app.bot.main import dp, start_bot
 
             async def safe_start_bot():
                 try:
@@ -120,6 +120,8 @@ async def lifespan(app_instance: FastAPI):
             logger.error(f"Failed to stop scheduler: {e}")
 
     if settings.run_bot:
+        from app.bot.main import stop_bot
+
         await stop_bot()
 
 
@@ -154,16 +156,23 @@ async def add_no_cache_and_rate_limit(request: Request, call_next):
     req_token = request_id_var.set(req_id)
     try:
         if request.url.path.startswith("/api/"):
+            from app.api.auth import get_user_from_init_data, validate_init_data
             from app.core.services.saas import check_tenant_rate_limit_async
 
+            client_ip = request.client.host if request.client else "global"
+            allowed = await check_tenant_rate_limit_async(f"api:ip:{client_ip}", limit_rps=120)
+
             auth_hdr = request.headers.get("Authorization") or ""
-            if auth_hdr.startswith("tma ") and len(auth_hdr) > 12:
-                # Bind quota to cryptographic auth token digest rather than untrusted X-Tenant-Id header
-                caller_digest = hashlib.sha256(auth_hdr.encode("utf-8")).hexdigest()[:16]
-                tenant_key = f"tma:{caller_digest}"
-            else:
-                tenant_key = f"ip:{request.client.host if request.client else 'global'}"
-            if not await check_tenant_rate_limit_async(f"api:{tenant_key}", limit_rps=120):
+            if allowed and auth_hdr.startswith("tma ") and len(auth_hdr) > 12:
+                raw_init = auth_hdr.split(" ", 1)[1]
+                if validate_init_data(raw_init, settings.bot_token):
+                    uid = get_user_from_init_data(raw_init)
+                    if uid is not None:
+                        allowed = await check_tenant_rate_limit_async(
+                            f"api:user:{uid}", limit_rps=120
+                        )
+
+            if not allowed:
                 TENANT_RATE_LIMIT_REJECTIONS_TOTAL.inc()
                 resp_429 = JSONResponse(
                     status_code=429, content={"detail": "Tenant rate limit exceeded"}
@@ -290,6 +299,7 @@ async def webhook(
     ):
         raise HTTPException(status_code=401, detail="Unauthorized")
     from aiogram.types import Update
+    from app.bot.main import dp
 
     update = Update.model_validate(await request.json(), context={"bot": bot})
     await dp.feed_update(bot, update)

@@ -1,12 +1,26 @@
+from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 import json
 import logging
 import sys
-from typing import Optional
+from typing import Iterator, Optional
 
 request_id_var: ContextVar[Optional[str]] = ContextVar("request_id_var", default=None)
 tenant_chat_id_var: ContextVar[Optional[int]] = ContextVar("tenant_chat_id_var", default=None)
+
+
+@contextmanager
+def tenant_log_context(chat_id: Optional[int]) -> Iterator[None]:
+    """Sets `tenant_chat_id_var` for outbound bot DM attribution and restores previous state."""
+    if chat_id is None:
+        yield
+        return
+    token = tenant_chat_id_var.set(int(chat_id))
+    try:
+        yield
+    finally:
+        tenant_chat_id_var.reset(token)
 
 
 class JsonLogFormatter(logging.Formatter):

@@ -168,14 +168,18 @@ async def get_group_ad_metrics(
                 func.count(func.distinct(AdBannerEvent.user_id)),
             )
             .where(AdBannerEvent.banner_id == b.id)
-            .where((AdBannerEvent.chat_id == chat_id) | (AdBannerEvent.chat_id.is_(None)))
+            .where(AdBannerEvent.chat_id == chat_id)
             .group_by(AdBannerEvent.event_type)
         )
         ev_rows = (await session.execute(ev_stmt)).all()
         ev_map = {r[0]: (int(r[1] or 0), int(r[2] or 0)) for r in ev_rows}
 
-        imp_cnt = max(int(b.impressions_count or 0), ev_map.get("impression", (0, 0))[0])
-        clk_cnt = max(int(b.clicks_count or 0), ev_map.get("click", (0, 0))[0])
+        if b.chat_id == chat_id:
+            imp_cnt = max(int(b.impressions_count or 0), ev_map.get("impression", (0, 0))[0])
+            clk_cnt = max(int(b.clicks_count or 0), ev_map.get("click", (0, 0))[0])
+        else:
+            imp_cnt = ev_map.get("impression", (0, 0))[0]
+            clk_cnt = ev_map.get("click", (0, 0))[0]
         uniq_views = ev_map.get("impression", (0, 0))[1]
         uniq_clicks = ev_map.get("click", (0, 0))[1]
         ctr = round((clk_cnt / imp_cnt) * 100.0, 2) if imp_cnt > 0 else 0.0
@@ -187,7 +191,7 @@ async def get_group_ad_metrics(
                 func.count(AdBannerEvent.id),
             )
             .where(AdBannerEvent.banner_id == b.id)
-            .where((AdBannerEvent.chat_id == chat_id) | (AdBannerEvent.chat_id.is_(None)))
+            .where(AdBannerEvent.chat_id == chat_id)
             .group_by(AdBannerEvent.placement, AdBannerEvent.event_type)
         )
         pl_rows = (await session.execute(pl_stmt)).all()

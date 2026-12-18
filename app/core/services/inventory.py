@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import InventoryItem, InventoryStatus, InventoryCategory, Chat, ChatAdmin
 from app.core.i18n import t
+from app.core.logging_config import tenant_log_context
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -186,24 +187,25 @@ async def send_item_alert_now(
     )
 
     dispatch_results = []
-    for recipient_uid in recipients:
-        try:
-            await bot.send_message(recipient_uid, msg_text, parse_mode="HTML")
-            dispatch_results.append({
-                "item_id": item.id,
-                "recipient": recipient_uid,
-                "status": "delivered",
-                "dynamic_status": dynamic_status.value,
-            })
-            logger.info(f"Explicitly delivered inventory alert for item {item.id} to user {recipient_uid}")
-        except Exception as e:
-            logger.warning(f"Failed to deliver inventory alert for item {item.id} to user {recipient_uid}: {e}")
-            dispatch_results.append({
-                "item_id": item.id,
-                "recipient": recipient_uid,
-                "status": "failed",
-                "error": str(e),
-            })
+    with tenant_log_context(item.chat_id):
+        for recipient_uid in recipients:
+            try:
+                await bot.send_message(recipient_uid, msg_text, parse_mode="HTML")
+                dispatch_results.append({
+                    "item_id": item.id,
+                    "recipient": recipient_uid,
+                    "status": "delivered",
+                    "dynamic_status": dynamic_status.value,
+                })
+                logger.info(f"Explicitly delivered inventory alert for item {item.id} to user {recipient_uid}")
+            except Exception as e:
+                logger.warning(f"Failed to deliver inventory alert for item {item.id} to user {recipient_uid}: {e}")
+                dispatch_results.append({
+                    "item_id": item.id,
+                    "recipient": recipient_uid,
+                    "status": "failed",
+                    "error": str(e),
+                })
 
     item.last_alert_sent_at = now
     await session.commit()
@@ -274,25 +276,26 @@ async def check_and_notify_inventory_alerts(
         )
 
         sent_any = False
-        for recipient_uid in recipients:
-            try:
-                await bot.send_message(recipient_uid, msg_text, parse_mode="HTML")
-                sent_any = True
-                alert_results.append({
-                    "item_id": item.id,
-                    "recipient": recipient_uid,
-                    "status": "delivered",
-                    "dynamic_status": dynamic_status.value,
-                })
-                logger.info(f"Delivered inventory alert for item {item.id} to user {recipient_uid}")
-            except Exception as e:
-                logger.warning(f"Failed to deliver inventory alert for item {item.id} to user {recipient_uid}: {e}")
-                alert_results.append({
-                    "item_id": item.id,
-                    "recipient": recipient_uid,
-                    "status": "failed",
-                    "error": str(e),
-                })
+        with tenant_log_context(item.chat_id):
+            for recipient_uid in recipients:
+                try:
+                    await bot.send_message(recipient_uid, msg_text, parse_mode="HTML")
+                    sent_any = True
+                    alert_results.append({
+                        "item_id": item.id,
+                        "recipient": recipient_uid,
+                        "status": "delivered",
+                        "dynamic_status": dynamic_status.value,
+                    })
+                    logger.info(f"Delivered inventory alert for item {item.id} to user {recipient_uid}")
+                except Exception as e:
+                    logger.warning(f"Failed to deliver inventory alert for item {item.id} to user {recipient_uid}: {e}")
+                    alert_results.append({
+                        "item_id": item.id,
+                        "recipient": recipient_uid,
+                        "status": "failed",
+                        "error": str(e),
+                    })
 
         if sent_any:
             item.last_alert_sent_at = now

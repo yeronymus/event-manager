@@ -117,7 +117,11 @@ async def _resolve_stream_user_id(
         if uid is not None:
             return uid
     if settings.dev_auth_bypass and settings.app_env == "local_dev":
-        return settings.admin_ids[0] if settings.admin_ids else settings.system_owner_id
+        if settings.admin_ids:
+            return settings.admin_ids[0]
+        if settings.system_owner_id is not None:
+            return settings.system_owner_id
+        return settings.dev_user_id
     raise HTTPException(status_code=401, detail="Unauthorized SSE stream request")
 
 
@@ -139,7 +143,9 @@ async def stream_game_updates(
         authorization=authorization,
     )
     game = await session.get(Game, game_id)
-    if game and getattr(game, "chat_id", None):
+    if not game:
+        raise HTTPException(status_code=404, detail="Game not found")
+    if getattr(game, "chat_id", None):
         await verify_tenant_membership(game.chat_id, user_id, session)
 
     async def _event_generator():

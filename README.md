@@ -28,7 +28,7 @@ Organizing recurring team sports inside corporate HR clubs, university leagues, 
 Instead of forcing participants to install yet another standalone mobile app, this platform embeds a **full-featured event and roster engine natively inside Telegram**:
 
 - **Corporate & Enterprise Clubs**: Run HR-sponsored employee wellness leagues across multiple offices or departments with isolated tenant settings, zero-friction onboarding, and engagement analytics.
-- **Sports Venues & Amateur Leagues**: Automate recurring pitch bookings, priority goalkeeper/role reservation windows, automated reserve-to-active promotions, payment tracking, and seasonal leaderboards.
+- **Sports Venues & Amateur Leagues**: Automate recurring pitch bookings, FIFO reserve-to-active promotions, payment tracking, and seasonal leaderboards.
 - **Engineering Rigor**: Built on asynchronous Python 3.12 (`FastAPI` + `Aiogram 3` + `SQLAlchemy 2.0` + `Redis 7` Streams), featuring row-level pessimistic locking (`SELECT ... FOR UPDATE`), logically isolated Redis namespaces, fail-closed HMAC-SHA256 WebApp authentication, and automated 3-2-1 encrypted backups.
 
 ---
@@ -158,7 +158,7 @@ flowchart TD
 | Layer | Technology | Role |
 |:---|:---|:---|
 | **Language & Runtime** | Python `3.12+` | Asyncio-native application runtime |
-| **HTTP & WebApp Hub** | FastAPI `0.115+` & Uvicorn | REST API, OpenAPI (non-prod), static Mini App hosting, health probes |
+| **HTTP & WebApp Hub** | FastAPI `0.104+` & Uvicorn | REST API, OpenAPI (non-prod), static Mini App hosting, health probes |
 | **Telegram Integration** | Aiogram `3.x` | Webhook & long-polling handlers, inline keyboards, FSM |
 | **Persistence & Migrations** | PostgreSQL `15+`, SQLAlchemy `2.0`, Alembic | Async `asyncpg` Unit-of-Work repositories & schema migrations |
 | **Cache, Streams & Cron** | Redis `7.x` & APScheduler `3.10+` | Cache (`DB 1`), Streams (`DB 2`), FSM & scheduled jobs (`DB 0`) |
@@ -266,7 +266,7 @@ PYTHONPATH=. uv run pytest
 
 - **[Enterprise Architecture & Domain Design (`v3.0`)](./docs/ARCHITECTURE.md)** — Hexagonal (Ports & Adapters) boundaries, `UnitOfWork` + 8 domain repositories, Redis Streams Outbox, and ADRs 01–09.
 - **[Security Architecture, Threat Model & Compliance](./docs/SECURITY.md)** — Telegram WebApp `initData` HMAC-SHA256 verification, BOLA/IDOR tenant guards, `AuditLog` ledger, and Zero-Trust Kubernetes `NetworkPolicy`.
-- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical PostgreSQL 15 flash-crowd slot allocation (`0` overbookings, `84` FIFO reserve), 4-way `2-opt` ablation (`-79.5%` gap reduction), real Uvicorn load curves (`1,949.4 RPS` peak), and `TelegramRenderDebouncer` sustained coalescing (`245` passing CI tests).
+- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical PostgreSQL 15 5-trial flash-crowd slot allocation (`0` overbookings, `84` FIFO reserve), 4-way `2-opt` ablation (`-79.5%` gap reduction), real Uvicorn 10-trial HTTP + PostgreSQL pool-10 curves (`246` passing CI tests), and `TelegramRenderDebouncer` coalescing.
 - **[Configuration, Tenant Policy & Localization Guide](./docs/CONFIGURATION_AND_I18N.md)** — `EN/RU/CS` JSON locale catalog, `SportPresets`, `TenantPolicy` schema, Czech `SPAYD 1.0` QR Platba, and `free_corporate` billing mode.
 - **[Developer Sandbox & Workflow Guide](./docs/DEVELOPMENT.md)** — Local Docker Compose sandbox, `DEV_AUTH_BYPASS` browser testing, Cloudflare HTTPS tunnel for mobile WebApps, and CI gates.
 - **[Backup & Disaster Recovery Runbook](./docs/BACKUP_AND_DR.md)** — 3-2-1 backup strategy, `age`/`gpg` encryption, S3/R2 off-site sync, pre-migration hooks, and automated restore drills.

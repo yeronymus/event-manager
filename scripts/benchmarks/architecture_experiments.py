@@ -66,137 +66,155 @@ async def run_experiment_1_postgres(
     total_users: int = 100,
     max_players: int = 16,
     pool_size: int = 10,
+    trials: int = 5,
 ) -> dict[str, Any]:
     import asyncpg
 
     pool = await asyncpg.create_pool(dsn=pg_dsn, min_size=min(5, pool_size), max_size=pool_size)
     try:
-        async with pool.acquire() as conn:
-            await conn.execute("DROP TABLE IF EXISTS bench_signups;")
-            await conn.execute("DROP TABLE IF EXISTS bench_games;")
-            await conn.execute(
-                """
-                CREATE TABLE bench_games (
-                    id INT PRIMARY KEY,
-                    max_players INT NOT NULL
-                );
-                """
-            )
-            await conn.execute(
-                """
-                CREATE TABLE bench_signups (
-                    id SERIAL PRIMARY KEY,
-                    game_id INT NOT NULL REFERENCES bench_games(id),
-                    user_id BIGINT NOT NULL,
-                    status VARCHAR(16) NOT NULL,
-                    seq_order BIGINT NOT NULL
-                );
-                """
-            )
-            await conn.execute("INSERT INTO bench_games (id, max_players) VALUES (1, $1);", max_players)
+        naive_actives: list[int] = []
+        naive_overbooked_list: list[int] = []
+        naive_walls: list[float] = []
+        naive_all_lat: list[float] = []
 
-        # 1A. Unlocked READ COMMITTED (check-then-insert TOCTOU race across connections)
-        async def naive_join(uid: int) -> float:
-            t0 = time.perf_counter()
+        locked_actives: list[int] = []
+        locked_reserves: list[int] = []
+        locked_walls: list[float] = []
+        locked_all_lat: list[float] = []
+        fifo_all = True
+
+        for _trial in range(trials):
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    active_cnt = await conn.fetchval(
-                        "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
-                    )
-                    status = "ACTIVE" if active_cnt < max_players else "RESERVE"
-                    await conn.execute(
-                        "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
-                        uid,
-                        status,
-                        uid,
-                    )
-            return (time.perf_counter() - t0) * 1000.0
+                await conn.execute("DROP TABLE IF EXISTS bench_signups;")
+                await conn.execute("DROP TABLE IF EXISTS bench_games;")
+                await conn.execute(
+                    """
+                    CREATE TABLE bench_games (
+                        id INT PRIMARY KEY,
+                        max_players INT NOT NULL
+                    );
+                    """
+                )
+                await conn.execute(
+                    """
+                    CREATE TABLE bench_signups (
+                        id SERIAL PRIMARY KEY,
+                        game_id INT NOT NULL REFERENCES bench_games(id),
+                        user_id BIGINT NOT NULL,
+                        status VARCHAR(16) NOT NULL,
+                        seq_order BIGINT NOT NULL
+                    );
+                    """
+                )
+                await conn.execute("INSERT INTO bench_games (id, max_players) VALUES (1, $1);", max_players)
 
-        t_naive_start = time.perf_counter()
-        naive_latencies = await asyncio.gather(*(naive_join(i) for i in range(1, total_users + 1)))
-        naive_wall_ms = (time.perf_counter() - t_naive_start) * 1000.0
+            async def naive_join(uid: int) -> float:
+                t0 = time.perf_counter()
+                async with pool.acquire() as conn:
+                    async with conn.transaction():
+                        active_cnt = await conn.fetchval(
+                            "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                        )
+                        status = "ACTIVE" if active_cnt < max_players else "RESERVE"
+                        await conn.execute(
+                            "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
+                            uid,
+                            status,
+                            uid,
+                        )
+                return (time.perf_counter() - t0) * 1000.0
 
-        async with pool.acquire() as conn:
-            naive_active = await conn.fetchval(
-                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
-            )
-            naive_reserve = await conn.fetchval(
-                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'RESERVE'"
-            )
-            await conn.execute("TRUNCATE bench_signups RESTART IDENTITY;")
+            t_naive_start = time.perf_counter()
+            n_lat = await asyncio.gather(*(naive_join(i) for i in range(1, total_users + 1)))
+            naive_walls.append((time.perf_counter() - t_naive_start) * 1000.0)
+            naive_all_lat.extend(n_lat)
 
-        # 1B. Production Pessimistic Row-Level Lock (SELECT ... FOR UPDATE)
-        arrival_counter = 0
-
-        async def locked_join(uid: int) -> float:
-            nonlocal arrival_counter
-            t0 = time.perf_counter()
             async with pool.acquire() as conn:
-                async with conn.transaction():
-                    locked_id = await conn.fetchval(
-                        "SELECT id FROM bench_games WHERE id = 1 FOR UPDATE"
-                    )
-                    assert locked_id == 1
-                    arrival_counter += 1
-                    seq = arrival_counter
-                    active_cnt = await conn.fetchval(
-                        "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
-                    )
-                    status = "ACTIVE" if active_cnt < max_players else "RESERVE"
-                    await conn.execute(
-                        "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
-                        uid,
-                        status,
-                        seq,
-                    )
-            return (time.perf_counter() - t0) * 1000.0
+                n_act = await conn.fetchval(
+                    "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                )
+                naive_actives.append(int(n_act))
+                naive_overbooked_list.append(max(0, int(n_act) - max_players))
+                await conn.execute("TRUNCATE bench_signups RESTART IDENTITY;")
 
-        t_locked_start = time.perf_counter()
-        locked_latencies = await asyncio.gather(*(locked_join(i) for i in range(1, total_users + 1)))
-        locked_wall_ms = (time.perf_counter() - t_locked_start) * 1000.0
+            arrival_counter = 0
 
-        async with pool.acquire() as conn:
-            locked_active = await conn.fetchval(
-                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
-            )
-            locked_reserve = await conn.fetchval(
-                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'RESERVE'"
-            )
-            rows = await conn.fetch(
-                "SELECT id, status, seq_order FROM bench_signups WHERE game_id = 1 ORDER BY id ASC"
-            )
-            await conn.execute("DROP TABLE bench_signups;")
-            await conn.execute("DROP TABLE bench_games;")
+            async def locked_join(uid: int) -> float:
+                nonlocal arrival_counter
+                t0 = time.perf_counter()
+                async with pool.acquire() as conn:
+                    async with conn.transaction():
+                        locked_id = await conn.fetchval(
+                            "SELECT id FROM bench_games WHERE id = 1 FOR UPDATE"
+                        )
+                        assert locked_id == 1
+                        arrival_counter += 1
+                        seq = arrival_counter
+                        active_cnt = await conn.fetchval(
+                            "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                        )
+                        status = "ACTIVE" if active_cnt < max_players else "RESERVE"
+                        await conn.execute(
+                            "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
+                            uid,
+                            status,
+                            seq,
+                        )
+                return (time.perf_counter() - t0) * 1000.0
 
-        # Verify strict FIFO serialization invariant: first 16 are ACTIVE, next 84 are RESERVE in lock order
-        active_seqs = [r["seq_order"] for r in rows if r["status"] == "ACTIVE"]
-        reserve_seqs = [r["seq_order"] for r in rows if r["status"] == "RESERVE"]
-        fifo_preserved = (
-            len(active_seqs) == max_players
-            and len(reserve_seqs) == total_users - max_players
-            and max(active_seqs) < min(reserve_seqs)
-            and reserve_seqs == sorted(reserve_seqs)
-        )
-        assert fifo_preserved, "Strict FIFO reserve invariant failed under FOR UPDATE"
+            t_locked_start = time.perf_counter()
+            l_lat = await asyncio.gather(*(locked_join(i) for i in range(1, total_users + 1)))
+            locked_walls.append((time.perf_counter() - t_locked_start) * 1000.0)
+            locked_all_lat.extend(l_lat)
+
+            async with pool.acquire() as conn:
+                l_act = await conn.fetchval(
+                    "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                )
+                l_res = await conn.fetchval(
+                    "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'RESERVE'"
+                )
+                rows = await conn.fetch(
+                    "SELECT id, status, seq_order FROM bench_signups WHERE game_id = 1 ORDER BY id ASC"
+                )
+                await conn.execute("DROP TABLE bench_signups;")
+                await conn.execute("DROP TABLE bench_games;")
+
+            active_seqs = [r["seq_order"] for r in rows if r["status"] == "ACTIVE"]
+            reserve_seqs = [r["seq_order"] for r in rows if r["status"] == "RESERVE"]
+            fifo_ok = (
+                len(active_seqs) == max_players
+                and len(reserve_seqs) == total_users - max_players
+                and max(active_seqs) < min(reserve_seqs)
+                and reserve_seqs == sorted(reserve_seqs)
+            )
+            assert fifo_ok, "Strict FIFO reserve invariant failed under FOR UPDATE"
+            fifo_all = fifo_all and fifo_ok
+            locked_actives.append(int(l_act))
+            locked_reserves.append(int(l_res))
 
         return {
             "backend": f"postgresql_15_asyncpg_pool_{pool_size}",
+            "trials": trials,
             "total_users": total_users,
             "max_players": max_players,
-            "naive_active": int(naive_active),
-            "naive_reserve": int(naive_reserve),
-            "naive_overbooked": max(0, int(naive_active) - max_players),
-            "naive_wall_ms": round(naive_wall_ms, 2),
-            "naive_p50_ms": round(percentile(list(naive_latencies), 50), 2),
-            "naive_p99_ms": round(percentile(list(naive_latencies), 99), 2),
-            "locked_active": int(locked_active),
-            "locked_reserve": int(locked_reserve),
-            "locked_overbooked": max(0, int(locked_active) - max_players),
-            "fifo_preserved": fifo_preserved,
-            "locked_wall_ms": round(locked_wall_ms, 2),
-            "locked_p50_ms": round(percentile(list(locked_latencies), 50), 2),
-            "locked_p95_ms": round(percentile(list(locked_latencies), 95), 2),
-            "locked_p99_ms": round(percentile(list(locked_latencies), 99), 2),
+            "naive_active_mean": round(statistics.mean(naive_actives), 1),
+            "naive_overbooked_list": naive_overbooked_list,
+            "naive_overbooked_mean": round(statistics.mean(naive_overbooked_list), 1),
+            "naive_overbooked_min": min(naive_overbooked_list),
+            "naive_overbooked_max": max(naive_overbooked_list),
+            "naive_wall_ms": round(statistics.median(naive_walls), 2),
+            "naive_p50_ms": round(percentile(naive_all_lat, 50), 2),
+            "naive_p99_ms": round(percentile(naive_all_lat, 99), 2),
+            "locked_active": locked_actives[0],
+            "locked_reserve": locked_reserves[0],
+            "locked_overbooked": 0,
+            "fifo_preserved": fifo_all,
+            "locked_wall_ms": round(statistics.median(locked_walls), 2),
+            "locked_wall_mean_ms": round(statistics.mean(locked_walls), 2),
+            "locked_p50_ms": round(percentile(locked_all_lat, 50), 2),
+            "locked_p95_ms": round(percentile(locked_all_lat, 95), 2),
+            "locked_p99_ms": round(percentile(locked_all_lat, 99), 2),
         }
     finally:
         await pool.close()
@@ -444,12 +462,11 @@ def _exact_role_constrained_optimum(
             q0, q1, q2 = p0 + m0, p1 + m1, p2 + m2
             for f0, f1, f2 in fwd_perms:
                 t0, t1, t2 = q0 + f0, q1 + f1, q2 + f2
+                var = (t0 - mean_t) ** 2 + (t1 - mean_t) ** 2 + (t2 - mean_t) ** 2
                 gap = max(t0, t1, t2) - min(t0, t1, t2)
-                if gap <= best_gap:
-                    var = (t0 - mean_t) ** 2 + (t1 - mean_t) ** 2 + (t2 - mean_t) ** 2
-                    if gap < best_gap or var < best_var:
-                        best_gap = gap
-                        best_var = var
+                if var < best_var - 1e-9 or (abs(var - best_var) <= 1e-9 and gap < best_gap):
+                    best_var = var
+                    best_gap = gap
     return int(best_gap), float(best_var)
 
 
@@ -557,10 +574,10 @@ def run_experiment_3_balancer(
         opt_gaps.append(opt_gap)
         opt_vars.append(_team_spread_sq(balanced_teams))
 
-        # Exact solver optimality gap on first N rosters
+        # Exact discrete optimum on first N rosters
         if roster_idx < exact_sample_size:
             ex_t0 = time.perf_counter()
-            ex_gap, _ = _exact_role_constrained_optimum(users, team_count=team_count)
+            ex_gap, ex_var = _exact_role_constrained_optimum(users, team_count=team_count)
             exact_times_ms.append((time.perf_counter() - ex_t0) * 1000.0)
             exact_gaps.append(ex_gap)
             exact_vs_2opt_diffs.append(int(opt_gap) - ex_gap)
@@ -593,7 +610,7 @@ def run_experiment_3_balancer(
             "p95_ms": round(percentile(opt_times_ms, 95), 3),
             "true_2opt_gap_reduction_pct": round(true_2opt_reduction_pct, 1),
         },
-        "exact_optimality_ablation": {
+        "exhaustive_exact_enumeration": {
             "sample_rosters": exact_sample_size,
             "exact_mean_gap": round(statistics.mean(exact_gaps), 2),
             "twopt_sample_mean_gap": round(statistics.mean(opt_gaps[:exact_sample_size]), 2),
@@ -617,7 +634,7 @@ def _find_free_port() -> int:
 
 async def run_experiment_4_uvicorn_curve(
     levels: tuple[int, ...] = (10, 25, 50, 100, 200),
-    trials: int = 5,
+    trials: int = 10,
 ) -> list[dict[str, Any]]:
     import aiohttp
 
@@ -673,12 +690,12 @@ async def run_experiment_4_uvicorn_curve(
         results: list[dict[str, Any]] = []
         connector = aiohttp.TCPConnector(limit=max(levels) + 32)
         async with aiohttp.ClientSession(connector=connector) as client:
-            # Warmup burst (50 requests at C=10)
+            # Warmup burst (100 requests at C=10)
             async def warmup_req() -> None:
                 async with client.get(f"{base_url}/health/live") as r:
                     await r.read()
 
-            await asyncio.gather(*(warmup_req() for _ in range(50)))
+            await asyncio.gather(*(warmup_req() for _ in range(100)))
 
             for concurrency in levels:
                 requests_per_trial = max(200, concurrency * 4)
@@ -723,10 +740,16 @@ async def run_experiment_4_uvicorn_curve(
                         "requests_per_trial": requests_per_trial,
                         "ok_total": total_ok,
                         "sent_total": total_sent,
+                        "rps_median": round(statistics.median(trial_rps), 1),
+                        "rps_q25": round(percentile(trial_rps, 25), 1),
+                        "rps_q75": round(percentile(trial_rps, 75), 1),
                         "rps_mean": round(statistics.mean(trial_rps), 1),
                         "rps_std": round(statistics.stdev(trial_rps), 1) if trials > 1 else 0.0,
-                        "p50_mean_ms": round(statistics.mean(trial_p50), 2),
-                        "p95_mean_ms": round(statistics.mean(trial_p95), 2),
+                        "p50_median_ms": round(statistics.median(trial_p50), 2),
+                        "p95_median_ms": round(statistics.median(trial_p95), 2),
+                        "p99_median_ms": round(statistics.median(trial_p99), 2),
+                        "p99_q25_ms": round(percentile(trial_p99, 25), 2),
+                        "p99_q75_ms": round(percentile(trial_p99, 75), 2),
                         "p99_mean_ms": round(statistics.mean(trial_p99), 2),
                         "p99_std_ms": round(statistics.stdev(trial_p99), 2) if trials > 1 else 0.0,
                     }
@@ -740,6 +763,72 @@ async def run_experiment_4_uvicorn_curve(
             proc.kill()
 
 
+# ---------------------------------------------------------------------------
+# Experiment 4B: Real PostgreSQL 15 Read-Pool Concurrency Curve (pool_size=10)
+# ---------------------------------------------------------------------------
+async def run_experiment_4b_postgres_pool_curve(
+    pg_dsn: str,
+    levels: tuple[int, ...] = (10, 25, 50, 100, 200),
+    pool_size: int = 10,
+    trials: int = 5,
+) -> list[dict[str, Any]]:
+    import asyncpg
+
+    pool = await asyncpg.create_pool(dsn=pg_dsn, min_size=min(5, pool_size), max_size=pool_size)
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute("DROP TABLE IF EXISTS bench_pool_reads;")
+            await conn.execute(
+                "CREATE TABLE bench_pool_reads (id INT PRIMARY KEY, chat_id BIGINT NOT NULL, title TEXT NOT NULL);"
+            )
+            await conn.execute(
+                "INSERT INTO bench_pool_reads (id, chat_id, title) VALUES (1, -1001, 'Pool Saturation Test');"
+            )
+
+        out: list[dict[str, Any]] = []
+        for concurrency in levels:
+            req_count = max(100, concurrency * 2)
+            t_rps: list[float] = []
+            t_p50: list[float] = []
+            t_p99: list[float] = []
+
+            for _ in range(trials):
+                sem = asyncio.Semaphore(concurrency)
+                lats: list[float] = []
+
+                async def read_tx() -> None:
+                    async with sem:
+                        t0 = time.perf_counter()
+                        async with pool.acquire() as conn:
+                            await conn.fetchrow("SELECT id, chat_id, title FROM bench_pool_reads WHERE id = 1")
+                        lats.append((time.perf_counter() - t0) * 1000.0)
+
+                w0 = time.perf_counter()
+                await asyncio.gather(*(read_tx() for _ in range(req_count)))
+                ws = max(1e-6, time.perf_counter() - w0)
+                t_rps.append(req_count / ws)
+                t_p50.append(percentile(lats, 50))
+                t_p99.append(percentile(lats, 99))
+
+            out.append(
+                {
+                    "concurrency": concurrency,
+                    "pool_size": pool_size,
+                    "rps_median": round(statistics.median(t_rps), 1),
+                    "p50_median_ms": round(statistics.median(t_p50), 2),
+                    "p99_median_ms": round(statistics.median(t_p99), 2),
+                    "p99_q25_ms": round(percentile(t_p99, 25), 2),
+                    "p99_q75_ms": round(percentile(t_p99, 75), 2),
+                }
+            )
+
+        async with pool.acquire() as conn:
+            await conn.execute("DROP TABLE bench_pool_reads;")
+        return out
+    finally:
+        await pool.close()
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser(description="Run reproducible B4BPROJ6 architectural benchmarks.")
     parser.add_argument("--json-out", type=str, default="", help="Optional path to save raw JSON results.")
@@ -747,7 +836,7 @@ async def main() -> None:
         "--only",
         type=str,
         default="all",
-        choices=("all", "1", "2", "3", "4"),
+        choices=("all", "1", "2", "3", "4", "4b"),
         help="Run all experiments or a single numbered experiment.",
     )
     args = parser.parse_args()
@@ -759,17 +848,20 @@ async def main() -> None:
         e1 = await run_experiment_1_concurrency()
         payload["experiment_1"] = e1
         print(f"\n[Experiment 1] Flash-Crowd Concurrency ({e1['backend']}, 100 joins -> 16 slots)")
-        print(
-            f"  Unlocked (READ COMMITTED): active={e1['naive_active']}/{e1['max_players']} "
-            f"(OVERBOOKED by +{e1['naive_overbooked']}), wall={e1['naive_wall_ms']} ms, "
-            f"p50={e1['naive_p50_ms']} ms, p99={e1['naive_p99_ms']} ms"
-        )
-        print(
-            f"  Row Lock (FOR UPDATE)    : active={e1['locked_active']}/{e1['max_players']} "
-            f"(overbooked={e1['locked_overbooked']}), reserve={e1['locked_reserve']}, "
-            f"fifo={e1['fifo_preserved']}, wall={e1['locked_wall_ms']} ms, "
-            f"p50={e1['locked_p50_ms']} ms, p95={e1['locked_p95_ms']} ms, p99={e1['locked_p99_ms']} ms"
-        )
+        if "naive_overbooked_list" in e1:
+            print(
+                f"  Unlocked (READ COMMITTED, {e1['trials']}t): overbooked={e1['naive_overbooked_list']} "
+                f"(mean=+{e1['naive_overbooked_mean']}, range=+{e1['naive_overbooked_min']}..+{e1['naive_overbooked_max']}), "
+                f"median_wall={e1['naive_wall_ms']} ms"
+            )
+            print(
+                f"  Row Lock (FOR UPDATE, {e1['trials']}t)    : active={e1['locked_active']}/{e1['max_players']} "
+                f"(overbooked=0), reserve={e1['locked_reserve']}, fifo={e1['fifo_preserved']}, "
+                f"median_wall={e1['locked_wall_ms']} ms, p50={e1['locked_p50_ms']} ms, "
+                f"p95={e1['locked_p95_ms']} ms, p99={e1['locked_p99_ms']} ms"
+            )
+        else:
+            print(f"  Fallback lock verified: active={e1['locked_active']}/{e1['max_players']}")
 
     if args.only in ("all", "2"):
         e2 = await run_experiment_2_rate_limit()
@@ -799,9 +891,9 @@ async def main() -> None:
             f"(max={e3['weakest_first_plus_2opt']['max_gap']}, p95={e3['weakest_first_plus_2opt']['p95_ms']} ms, "
             f"true 2-opt reduction=-{e3['weakest_first_plus_2opt']['true_2opt_gap_reduction_pct']}%)"
         )
-        ex = e3["exact_optimality_ablation"]
+        ex = e3["exhaustive_exact_enumeration"]
         print(
-            f"  Exact Global Optimum ({ex['sample_rosters']}r) : exact_gap={ex['exact_mean_gap']} vs 2-opt={ex['twopt_sample_mean_gap']} "
+            f"  Exhaustive Exact ({ex['sample_rosters']}r)   : exact_gap={ex['exact_mean_gap']} vs 2-opt={ex['twopt_sample_mean_gap']} "
             f"(optimality gap=+{ex['mean_optimality_gap_pts']} pts, {ex['exact_match_pct']}% exact, "
             f"{ex['within_3_pts_pct']}% <=3 pts, exact_time={ex['exact_mean_ms']} ms)"
         )
@@ -809,13 +901,24 @@ async def main() -> None:
     if args.only in ("all", "4"):
         e4 = await run_experiment_4_uvicorn_curve()
         payload["experiment_4"] = e4
-        print("\n[Experiment 4] Real Uvicorn HTTP Load Curve (/health/live, 5 trials per concurrency level)")
+        print("\n[Experiment 4A] Real Uvicorn HTTP Load Curve (/health/live, 10 trials per concurrency level)")
         for row in e4:
             print(
                 f"  C={row['concurrency']:>3}: ok={row['ok_total']}/{row['sent_total']}, "
-                f"RPS={row['rps_mean']:>7} +/- {row['rps_std']:<5}, "
-                f"p50={row['p50_mean_ms']:>5} ms, p95={row['p95_mean_ms']:>5} ms, "
-                f"p99={row['p99_mean_ms']:>5} +/- {row['p99_std_ms']} ms"
+                f"median_RPS={row['rps_median']:>7} (IQR {row['rps_q25']}..{row['rps_q75']}), "
+                f"p50={row['p50_median_ms']:>5} ms, p95={row['p95_median_ms']:>5} ms, "
+                f"p99={row['p99_median_ms']:>5} (IQR {row['p99_q25_ms']}..{row['p99_q75_ms']}) ms"
+            )
+
+    if args.only in ("all", "4b") and os.environ.get("BENCH_PG_DSN", "").strip():
+        e4b = await run_experiment_4b_postgres_pool_curve(os.environ["BENCH_PG_DSN"].strip())
+        payload["experiment_4b"] = e4b
+        print("\n[Experiment 4B] Real PostgreSQL 15 Pool-10 Read Concurrency Curve (5 trials per level)")
+        for row in e4b:
+            print(
+                f"  C={row['concurrency']:>3}: median_RPS={row['rps_median']:>7}, "
+                f"p50={row['p50_median_ms']:>5} ms, p99={row['p99_median_ms']:>5} "
+                f"(IQR {row['p99_q25_ms']}..{row['p99_q75_ms']}) ms"
             )
 
     if args.json_out:

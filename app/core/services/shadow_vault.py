@@ -29,13 +29,6 @@ async def archive_and_anonymize_user(
     if not user:
         raise ValueError(f"User {user_id} not found")
 
-    if getattr(user, "is_anonymized", False):
-        return {
-            "status": "already_anonymized",
-            "user_id": user_id,
-            "anonymized_alias": user.full_name,
-        }
-
     pos_val = (
         user.player_position.value
         if hasattr(user.player_position, "value")
@@ -46,10 +39,28 @@ async def archive_and_anonymize_user(
         cm_stmt = cm_stmt.where(ChatMember.chat_id == chat_id)
     cm_rows = (await session.execute(cm_stmt)).scalars().all()
 
-    org_stmt = select(OrganizationMember).where(OrganizationMember.user_id == user_id)
-    if organization_id is not None:
-        org_stmt = org_stmt.where(OrganizationMember.organization_id == organization_id)
-    org_rows = (await session.execute(org_stmt)).scalars().all()
+    if chat_id is None and getattr(user, "is_anonymized", False):
+        return {
+            "status": "already_anonymized",
+            "user_id": user_id,
+            "anonymized_alias": user.full_name,
+        }
+    if chat_id is not None and cm_rows and all(
+        (getattr(cm, "full_name", None) or "").startswith("Former Participant #")
+        for cm in cm_rows
+    ):
+        return {
+            "status": "already_anonymized",
+            "user_id": user_id,
+            "anonymized_alias": cm_rows[0].full_name,
+        }
+
+    org_rows = []
+    if chat_id is None or organization_id is not None:
+        org_stmt = select(OrganizationMember).where(OrganizationMember.user_id == user_id)
+        if organization_id is not None:
+            org_stmt = org_stmt.where(OrganizationMember.organization_id == organization_id)
+        org_rows = (await session.execute(org_stmt)).scalars().all()
 
     snapshot = {
         "user_id": user.user_id,
@@ -64,11 +75,12 @@ async def archive_and_anonymize_user(
         "has_multisport_card": bool(getattr(user, "has_multisport_card", False)),
         "chat_member_pii": {
             str(cm.chat_id): {
+                "full_name": cm.full_name,
+                "username": cm.username,
                 "admin_note": getattr(cm, "admin_note", None),
                 "loyalty_card_id": getattr(cm, "loyalty_card_id", None),
             }
             for cm in cm_rows
-            if getattr(cm, "admin_note", None) or getattr(cm, "loyalty_card_id", None)
         },
         "org_member_emails": {
             str(om.organization_id): om.work_email
@@ -91,10 +103,12 @@ async def archive_and_anonymize_user(
     )
     session.add(vault_entry)
 
-    # Anonymize hot User, ChatMember, and OrganizationMember PII while keeping relational integrity
-    user.full_name = alias
-    user.username = None
-    user.is_anonymized = True
+    # Global User fields are only overwritten on platform-wide archival (chat_id is None) so
+    # an admin in Group A never wipes Alice's public identity in Group B.
+    if chat_id is None:
+        user.full_name = alias
+        user.username = None
+        user.is_anonymized = True
 
     for cm in cm_rows:
         cm.full_name = alias
@@ -145,7 +159,7 @@ async def restore_user_from_vault(
             select(ShadowIdentityVault)
             .where(
                 ShadowIdentityVault.original_user_id == user_id,
-                (ShadowIdentityVault.chat_id == chat_id) | (ShadowIdentityVault.chat_id.is_(None)),
+                ShadowIdentityVault.chat_id == chat_id,
             )
             .order_by(ShadowIdentityVault.id.desc())
             .limit(1)
@@ -155,7 +169,7 @@ async def restore_user_from_vault(
         raise ValueError(f"No ShadowIdentityVault snapshot found for user {user_id}")
     if vault_entry.archived_reason == "user_self_gdpr_erasure" and actor_user_id != user_id:
         raise PermissionError("Cannot restore a user who requested self-service GDPR erasure")
-    if chat_id is not None and vault_entry.chat_id is not None and vault_entry.chat_id != chat_id:
+    if chat_id is not None and vault_entry.chat_id != chat_id:
         raise PermissionError("Vault snapshot belongs to a different tenant")
 
     decrypted_json = decrypt_secret_envelope(vault_entry.encrypted_payload)
@@ -165,37 +179,45 @@ async def restore_user_from_vault(
     if not user:
         raise ValueError(f"User {user_id} not found")
 
-    user.full_name = snapshot.get("full_name") or user.full_name
-    user.username = snapshot.get("username")
-    pos_str = snapshot.get("player_position", "CM")
-    if pos_str in Position.__members__:
-        user.player_position = Position[pos_str]
-    user.alt_positions = snapshot.get("alt_positions", [])
-    user.has_multisport_card = bool(snapshot.get("has_multisport_card", False))
-    user.is_anonymized = False
+    restored_full_name = snapshot.get("full_name") or user.full_name
+    restored_username = snapshot.get("username")
+    if chat_id is None:
+        user.full_name = restored_full_name
+        user.username = restored_username
+        pos_str = snapshot.get("player_position", "CM")
+        if pos_str in Position.__members__:
+            user.player_position = Position[pos_str]
+        user.alt_positions = snapshot.get("alt_positions", [])
+        user.has_multisport_card = bool(snapshot.get("has_multisport_card", False))
+        user.is_anonymized = False
 
     cm_pii = snapshot.get("chat_member_pii") or {}
-    cm_rows = (
-        await session.execute(select(ChatMember).where(ChatMember.user_id == user_id))
-    ).scalars().all()
+    cm_stmt = select(ChatMember).where(ChatMember.user_id == user_id)
+    if chat_id is not None:
+        cm_stmt = cm_stmt.where(ChatMember.chat_id == chat_id)
+    cm_rows = (await session.execute(cm_stmt)).scalars().all()
     for cm in cm_rows:
-        cm.full_name = user.full_name
-        cm.username = user.username
         saved_cm = cm_pii.get(str(cm.chat_id))
         if isinstance(saved_cm, dict):
+            cm.full_name = saved_cm.get("full_name") or restored_full_name
+            cm.username = saved_cm.get("username", restored_username)
             if "admin_note" in saved_cm:
                 cm.admin_note = saved_cm["admin_note"]
             if "loyalty_card_id" in saved_cm:
                 cm.loyalty_card_id = saved_cm["loyalty_card_id"]
+        else:
+            cm.full_name = restored_full_name
+            cm.username = restored_username
 
-    org_emails = snapshot.get("org_member_emails") or {}
-    if org_emails:
-        org_rows = (
-            await session.execute(select(OrganizationMember).where(OrganizationMember.user_id == user_id))
-        ).scalars().all()
-        for om in org_rows:
-            if str(om.organization_id) in org_emails:
-                om.work_email = org_emails[str(om.organization_id)]
+    if chat_id is None:
+        org_emails = snapshot.get("org_member_emails") or {}
+        if org_emails:
+            org_rows = (
+                await session.execute(select(OrganizationMember).where(OrganizationMember.user_id == user_id))
+            ).scalars().all()
+            for om in org_rows:
+                if str(om.organization_id) in org_emails:
+                    om.work_email = org_emails[str(om.organization_id)]
 
     record_audit_log(
         session,

@@ -1,5 +1,6 @@
 import logging
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Annotated, Optional
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.db.database import get_session
@@ -12,11 +13,21 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 @router.get("/game/{game_id}/vote_data")
-async def get_vote_data(game_id: int, initData: str, session: AsyncSession = Depends(get_session)):
-    if not validate_init_data(initData, settings.bot_token):
+async def get_vote_data(
+    game_id: int,
+    initData: Annotated[Optional[str], Query()] = None,
+    authorization: Annotated[Optional[str], Header()] = None,
+    session: AsyncSession = Depends(get_session),
+):
+    raw_init = (
+        authorization.split(" ", 1)[1]
+        if isinstance(authorization, str) and authorization.startswith("tma ")
+        else initData
+    )
+    if not raw_init or not validate_init_data(raw_init, settings.bot_token):
         raise HTTPException(status_code=403, detail="Invalid initData")
-    
-    user_id = get_user_from_init_data(initData)
+
+    user_id = get_user_from_init_data(raw_init)
     
     result = await session.execute(
          select(Signup).where(
@@ -43,6 +54,10 @@ async def get_vote_data(game_id: int, initData: str, session: AsyncSession = Dep
         {"id": u.user_id, "name": u.full_name, "position": s.position.value if s.position else u.player_position.value}
         for u, s in all_players if s.team == Team.B
     ]
+    team_c = [
+        {"id": u.user_id, "name": u.full_name, "position": s.position.value if s.position else u.player_position.value}
+        for u, s in all_players if s.team == Team.C
+    ]
     
     result = await session.execute(
         select(Vote).where(Vote.game_id == game_id, Vote.voter_id == user_id)
@@ -53,6 +68,7 @@ async def get_vote_data(game_id: int, initData: str, session: AsyncSession = Dep
     return {
         "team_a": team_a,
         "team_b": team_b,
+        "team_c": team_c,
         "has_voted": has_voted
     }
 

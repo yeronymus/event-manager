@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import get_user_from_header
 from app.core.events import GameStateChangedEvent, event_bus
 from app.core.i18n import t
+from app.core.logging_config import tenant_log_context
 from app.core.repositories.signup_repository import SignupRepository
 from app.core.repositories.vote_repository import VoteRepository
 from app.core.services.audit import record_audit_log
@@ -344,7 +345,8 @@ async def update_player_status(
                         location=html.escape(g.location),
                         date=date_str,
                     )
-                    await bot.send_message(target_uid, text, parse_mode="HTML")
+                    with tenant_log_context(g.chat_id):
+                        await bot.send_message(target_uid, text, parse_mode="HTML")
             except Exception as e:
                 logger.warning(f"Failed to notify manually promoted player {target_uid}: {e}")
 

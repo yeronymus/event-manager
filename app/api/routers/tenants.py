@@ -16,6 +16,7 @@ from app.core.domain.tenant_policy import (
     resolve_tenant_policy,
 )
 from app.core.i18n import normalize_locale_code
+from app.core.logging_config import tenant_log_context
 from app.core.repositories.tenant_repository import TenantRepository
 from app.core.services.audit import record_audit_log
 from app.core.services.billing import calculate_hybrid_settlement, resolve_game_billing
@@ -444,12 +445,13 @@ async def export_group_attendance_csv(
 
         title = (getattr(chat, "title", None) if chat else None) or str(chat_id)
         doc = BufferedInputFile(csv_content.encode("utf-8"), filename=filename)
-        await bot.send_document(
-            chat_id=user_id,
-            document=doc,
-            caption=f"📊 <b>HR / Attendance CSV Export</b>\n🏟 {title} ({len(rows)} rows)",
-            parse_mode="HTML",
-        )
+        with tenant_log_context(chat_id):
+            await bot.send_document(
+                chat_id=user_id,
+                document=doc,
+                caption=f"📊 <b>HR / Attendance CSV Export</b>\n🏟 {title} ({len(rows)} rows)",
+                parse_mode="HTML",
+            )
         return JSONResponse({"status": "sent_to_dm", "rows": len(rows), "filename": filename})
 
     return Response(

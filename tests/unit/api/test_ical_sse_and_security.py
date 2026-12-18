@@ -161,8 +161,14 @@ async def test_sse_live_stream_handshake_and_notify():
             await stream_game_updates(game_id=321, max_events=1, session=session)
         assert exc.value.status_code == 401
 
-    # 2. Signed stream token connects cleanly
+    # 2. Signed stream token fails closed with 404 when game does not exist
     tok = generate_stream_token(7001, 321, settings.bot_token)
+    with pytest.raises(HTTPException) as exc_404:
+        await stream_game_updates(game_id=321, max_events=1, token=tok, session=session)
+    assert exc_404.value.status_code == 404
+
+    # 3. Signed stream token on valid game connects cleanly
+    session.get = AsyncMock(return_value=MagicMock(id=321, chat_id=None))
     stream_resp = await stream_game_updates(game_id=321, max_events=1, token=tok, session=session)
     assert stream_resp.media_type == "text/event-stream"
     assert stream_resp.headers.get("X-Accel-Buffering") == "no"

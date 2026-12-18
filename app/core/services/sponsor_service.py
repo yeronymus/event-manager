@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.i18n import DEFAULT_LOCALES_DIR, LocaleCatalog
+from app.core.logging_config import tenant_log_context
 from app.db.models import Chat, ChatAdmin, ChatMember, User
 
 logger = logging.getLogger(__name__)
@@ -147,12 +148,13 @@ async def notify_owner_of_mvp_reward(
         recipients = [int(r[0]) for r in admin_rows.all()]
 
     sent = 0
-    for target_uid in recipients:
-        try:
-            await bot.send_message(chat_id=target_uid, text=owner_msg, parse_mode="HTML")
-            sent += 1
-        except Exception as e:
-            logger.warning(f"Failed to notify sponsor recipient {target_uid}: {e}")
+    with tenant_log_context(chat_id):
+        for target_uid in recipients:
+            try:
+                await bot.send_message(chat_id=target_uid, text=owner_msg, parse_mode="HTML")
+                sent += 1
+            except Exception as e:
+                logger.warning(f"Failed to notify sponsor recipient {target_uid}: {e}")
     return sent
 
 
@@ -214,9 +216,10 @@ async def process_mvp_winners_sponsor_rewards(
                         ]
                     ]
                 )
-                await bot.send_message(
-                    chat_id=mvp_uid, text=msg, reply_markup=kb, parse_mode="HTML"
-                )
+                with tenant_log_context(chat_id):
+                    await bot.send_message(
+                        chat_id=mvp_uid, text=msg, reply_markup=kb, parse_mode="HTML"
+                    )
             except Exception as e:
                 logger.warning(f"Could not DM MVP coffee confirmation to {mvp_uid}: {e}")
         else:
@@ -261,8 +264,9 @@ async def process_mvp_winners_sponsor_rewards(
                 ]
             )
             try:
-                await bot.send_message(
-                    chat_id=mvp_uid, text=msg, reply_markup=kb, parse_mode="HTML"
-                )
+                with tenant_log_context(chat_id):
+                    await bot.send_message(
+                        chat_id=mvp_uid, text=msg, reply_markup=kb, parse_mode="HTML"
+                    )
             except Exception as e:
                 logger.warning(f"Could not DM MVP coffee guide to {mvp_uid}: {e}")

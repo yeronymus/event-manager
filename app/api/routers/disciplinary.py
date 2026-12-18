@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import get_user_from_header
 from app.core.i18n import normalize_locale_code, t
+from app.core.logging_config import tenant_log_context
 from app.core.repositories.disciplinary_repository import DisciplinaryRepository
 from app.core.services.audit import record_audit_log
 from app.core.timezone import format_tenant_dt
@@ -116,7 +117,8 @@ async def issue_player_card(
             effect_text=effect_txt,
         )
 
-        await bot.send_message(target_user_id, msg, parse_mode="HTML")
+        with tenant_log_context(chat_id):
+            await bot.send_message(target_user_id, msg, parse_mode="HTML")
     except Exception as e:
         logger.warning(f"Failed to DM card notice to {target_user_id}: {e}")
         dm_status = "failed"
@@ -173,13 +175,14 @@ async def revoke_player_card(
                 getattr(target_user, "language", None) if target_user else None,
                 default="en",
             )
-            group_title = chat.title or "Football Group"
+            group_title = chat.title or "Event Group"
             msg = t(
                 "card_dm_revoked",
                 locale=target_lang,
                 group_title=html.escape(group_title),
             )
-            await bot.send_message(target_user_id, msg, parse_mode="HTML")
+            with tenant_log_context(chat_id):
+                await bot.send_message(target_user_id, msg, parse_mode="HTML")
         except Exception as e:
             logger.warning(f"Failed to DM card lift notice to {target_user_id}: {e}")
 

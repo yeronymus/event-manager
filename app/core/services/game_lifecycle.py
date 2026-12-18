@@ -144,7 +144,11 @@ class GameLifecycleService:
         """
         Updates game and reschedules tasks. Returns (Game, changes_list).
         """
-        game = await self.session.get(Game, data.game_id)
+        game = (
+            await self.session.execute(
+                select(Game).where(Game.id == data.game_id).with_for_update()
+            )
+        ).scalar_one_or_none()
         if not game:
             raise ValueError("Game not found")
 
@@ -214,7 +218,11 @@ class GameLifecycleService:
         Finalizes match scores (including 3-team score_c), persists stats, and applies rating deltas.
         Preserves any MVPs already elected via automated ballot if not yet finalized.
         """
-        game = await self.session.get(Game, data.game_id)
+        game = (
+            await self.session.execute(
+                select(Game).where(Game.id == data.game_id).with_for_update()
+            )
+        ).scalar_one_or_none()
         if not game:
             raise ValueError("Game not found")
 

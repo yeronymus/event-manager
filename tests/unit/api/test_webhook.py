@@ -21,7 +21,7 @@ async def test_webhook_invalid_secret_token():
     assert "Unauthorized" in exc_info.value.detail
 
 @pytest.mark.asyncio
-@patch("app.api.main.dp.feed_update", new_callable=AsyncMock)
+@patch("app.bot.main.dp.feed_update", new_callable=AsyncMock)
 async def test_webhook_valid_secret_token(mock_feed_update):
     request = AsyncMock()
     request.json.return_value = {

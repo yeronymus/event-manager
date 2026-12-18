@@ -291,7 +291,9 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(
     assert org_analytics["total_events"] == 1
     assert org_analytics["unique_active_participants"] == 2
 
-    # 5. Two-tier Shadow Identity Vault (GDPR Anonymization + Cold Vault Restore)
+    # 5. Tenant-scoped Shadow Identity Vault (anonymizes chat -1009002 without corrupting global User)
+    from sqlalchemy import select as sa_select
+
     anon_res = await anonymize_group_member(
         chat_id=-1009002,
         target_user_id=6001,
@@ -300,16 +302,25 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(
     )
     assert anon_res["status"] == "anonymized"
     await db_session.refresh(traveler1)
-    assert traveler1.is_anonymized is True
-    assert traveler1.full_name.startswith("Former Participant #")
-    assert traveler1.username is None
+    assert traveler1.is_anonymized is False
+    assert traveler1.full_name == "Traveler One"
+
+    cm_anon = (
+        await db_session.execute(
+            sa_select(ChatMember).where(
+                ChatMember.chat_id == -1009002, ChatMember.user_id == 6001
+            )
+        )
+    ).scalar_one()
+    assert cm_anon.full_name.startswith("Former Participant #")
+    assert cm_anon.username is None
 
     # Verify encrypted record exists in ShadowIdentityVault
     vault_row = await db_session.get(ShadowIdentityVault, anon_res["vault_id"])
     assert vault_row is not None
     assert "Traveler One" not in vault_row.encrypted_payload  # Ciphertext only!
 
-    # Restore user from ShadowIdentityVault when they return
+    # Restore ChatMember from ShadowIdentityVault for that tenant
     restore_res = await restore_group_member(
         chat_id=-1009002,
         target_user_id=6001,
@@ -317,10 +328,9 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(
         session=db_session,
     )
     assert restore_res["status"] == "restored"
-    await db_session.refresh(traveler1)
-    assert traveler1.is_anonymized is False
-    assert traveler1.full_name == "Traveler One"
-    assert traveler1.username == "traveler_one"
+    await db_session.refresh(cm_anon)
+    assert cm_anon.full_name == "Traveler One"
+    assert cm_anon.username == "traveler_one"
 
     # 6. Verify RLS Context Manager and session variable helper
     with TenantRLSContext(tenant_id=-1009002, is_superadmin=False):
