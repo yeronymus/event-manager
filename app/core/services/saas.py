@@ -239,3 +239,38 @@ def check_tenant_rate_limit(
 
 def reset_rate_limit_buckets() -> None:
     _TOKEN_BUCKETS.clear()
+
+
+async def check_tenant_rate_limit_async(
+    tenant_key: str,
+    limit_rps: int = 120,
+    redis_client: Any = None,
+) -> bool:
+    """
+    Distributed per-tenant rate limiter shared across horizontally scaled API pods.
+
+    Uses an atomic Redis per-second counter (`INCR` + `EXPIRE 2s`) so `2..8`
+    stateless FastAPI replicas enforce a single global quota per tenant.
+    Falls back to the local in-memory token bucket if Redis is unreachable.
+    """
+    client = redis_client
+    if client is None:
+        try:
+            from app.core.services.cache import cache_service
+
+            client = cache_service._get_client()
+        except Exception:
+            client = None
+
+    if client is not None:
+        try:
+            window = int(time.time())
+            redis_key = f"rl:{tenant_key}:{window}"
+            count = await client.incr(redis_key)
+            if count == 1:
+                await client.expire(redis_key, 2)
+            return int(count) <= max(1, int(limit_rps))
+        except Exception:
+            pass
+
+    return check_tenant_rate_limit(tenant_key, limit_rps=limit_rps)

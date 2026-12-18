@@ -153,14 +153,14 @@ async def add_no_cache_and_rate_limit(request: Request, call_next):
     req_token = request_id_var.set(req_id)
     try:
         if request.url.path.startswith("/api/"):
-            from app.core.services.saas import check_tenant_rate_limit
+            from app.core.services.saas import check_tenant_rate_limit_async
 
             tenant_key = (
                 request.headers.get("X-Tenant-Id")
                 or request.query_params.get("chat_id")
                 or (request.client.host if request.client else "global")
             )
-            if not check_tenant_rate_limit(f"api:{tenant_key}", limit_rps=120):
+            if not await check_tenant_rate_limit_async(f"api:{tenant_key}", limit_rps=120):
                 TENANT_RATE_LIMIT_REJECTIONS_TOTAL.inc()
                 resp_429 = JSONResponse(
                     status_code=429, content={"detail": "Tenant rate limit exceeded"}

@@ -328,3 +328,30 @@ def test_all_api_routes_enforce_auth_or_explicit_allowlist():
 
     assert not unprotected, f"Unprotected API routes detected: {unprotected}"
 
+
+@pytest.mark.asyncio
+async def test_distributed_tenant_rate_limiter_uses_redis_and_falls_back():
+    from app.core.services.saas import (
+        check_tenant_rate_limit_async,
+        reset_rate_limit_buckets,
+    )
+
+    reset_rate_limit_buckets()
+
+    # 1. Shared Redis counter enforces global limit across multiple stateless API pods
+    redis_mock = AsyncMock()
+    redis_mock.incr = AsyncMock(side_effect=[1, 2, 3])
+    redis_mock.expire = AsyncMock(return_value=True)
+
+    assert await check_tenant_rate_limit_async("tenant:42", limit_rps=2, redis_client=redis_mock) is True
+    assert await check_tenant_rate_limit_async("tenant:42", limit_rps=2, redis_client=redis_mock) is True
+    assert await check_tenant_rate_limit_async("tenant:42", limit_rps=2, redis_client=redis_mock) is False
+    redis_mock.expire.assert_awaited_once()
+
+    # 2. If Redis is unavailable, gracefully falls back to in-memory token bucket
+    broken_redis = AsyncMock()
+    broken_redis.incr = AsyncMock(side_effect=ConnectionError("Redis offline"))
+    assert await check_tenant_rate_limit_async("tenant:fallback", limit_rps=1, redis_client=broken_redis) is True
+    assert await check_tenant_rate_limit_async("tenant:fallback", limit_rps=1, redis_client=broken_redis) is False
+
+
