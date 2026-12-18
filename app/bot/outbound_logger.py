@@ -8,6 +8,10 @@ from aiogram.methods import TelegramMethod
 from aiogram.methods.base import Response
 
 from app.core.logging_config import request_id_var
+from app.core.metrics import (
+    BOT_OUTBOUND_DURATION_SECONDS,
+    BOT_OUTBOUND_MESSAGES_TOTAL,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -121,7 +125,14 @@ class OutboundBotAuditMiddleware(BaseRequestMiddleware):
             error_detail = str(exc)[:500]
             raise
         finally:
-            duration_ms = max(0, int((time.monotonic() - t0) * 1000))
+            elapsed_s = max(0.0, time.monotonic() - t0)
+            duration_ms = int(elapsed_s * 1000)
+            BOT_OUTBOUND_MESSAGES_TOTAL.labels(
+                direction=meta["direction"],
+                method=meta["method"],
+                status=status,
+            ).inc()
+            BOT_OUTBOUND_DURATION_SECONDS.labels(method=meta["method"]).observe(elapsed_s)
             req_id = request_id_var.get()
             try:
                 from app.db.models import BotOutboundLog

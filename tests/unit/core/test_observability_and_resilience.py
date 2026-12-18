@@ -270,3 +270,61 @@ async def test_messaging_consumer_retries_and_moves_poison_pill_to_dlq():
     client.xadd.assert_awaited_once()
     assert client.xadd.call_args.args[0] == DLQ_STREAM_NAME
     client.xack.assert_awaited_once()
+
+
+def test_prometheus_metrics_expose_domain_counters():
+    from prometheus_client import generate_latest
+
+    from app.core.metrics import (
+        BOT_OUTBOUND_DURATION_SECONDS,
+        BOT_OUTBOUND_MESSAGES_TOTAL,
+        TENANT_RATE_LIMIT_REJECTIONS_TOTAL,
+    )
+
+    BOT_OUTBOUND_MESSAGES_TOTAL.labels(direction="dm", method="send_message", status="sent").inc()
+    BOT_OUTBOUND_DURATION_SECONDS.labels(method="send_message").observe(0.042)
+    TENANT_RATE_LIMIT_REJECTIONS_TOTAL.inc()
+
+    payload = generate_latest().decode("utf-8")
+    assert "bot_outbound_messages_total" in payload
+    assert "bot_outbound_duration_seconds_bucket" in payload
+    assert "tenant_rate_limit_rejections_total" in payload
+
+
+def test_all_api_routes_enforce_auth_or_explicit_allowlist():
+    """
+    Application-level tenant-isolation & auth CI guard:
+    every FastAPI route under `/api/` must declare an authentication/tenant
+    dependency unless explicitly allowlisted (e.g., Telegram webhook verified
+    by HMAC secret header, or local_dev/staging sandbox routes).
+    """
+    from fastapi.routing import APIRoute
+
+    from app.api.main import app
+
+    def _collect_dep_names(dep) -> set[str]:
+        names: set[str] = set()
+        if dep.call is not None:
+            names.add(getattr(dep.call, "__name__", str(dep.call)))
+        for sub in dep.dependencies:
+            names |= _collect_dep_names(sub)
+        return names
+
+    explicit_allowlist = {"/api/webhook"}
+    unprotected: list[str] = []
+
+    for route in app.routes:
+        if not isinstance(route, APIRoute) or not route.path.startswith("/api/"):
+            continue
+        if route.path in explicit_allowlist or route.path.startswith("/api/sandbox"):
+            continue
+        dep_names = _collect_dep_names(route.dependant)
+        has_auth = any(
+            any(tok in name.lower() for tok in ("auth", "user", "admin", "tenant", "owner", "init_data"))
+            for name in dep_names
+        )
+        if not has_auth:
+            unprotected.append(f"{sorted(route.methods)} {route.path}")
+
+    assert not unprotected, f"Unprotected API routes detected: {unprotected}"
+

@@ -18,6 +18,7 @@ from app.bot.main import dp, start_bot, stop_bot
 from app.bot.outbound_logger import install_outbound_audit_middleware
 from app.config import settings
 from app.core.logging_config import configure_logging, request_id_var
+from app.core.metrics import TENANT_RATE_LIMIT_REJECTIONS_TOTAL
 
 configure_logging(settings.log_format, level=logging.DEBUG if settings.debug else logging.INFO)
 logger = logging.getLogger(__name__)
@@ -160,6 +161,7 @@ async def add_no_cache_and_rate_limit(request: Request, call_next):
                 or (request.client.host if request.client else "global")
             )
             if not check_tenant_rate_limit(f"api:{tenant_key}", limit_rps=120):
+                TENANT_RATE_LIMIT_REJECTIONS_TOTAL.inc()
                 resp_429 = JSONResponse(
                     status_code=429, content={"detail": "Tenant rate limit exceeded"}
                 )
