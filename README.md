@@ -117,14 +117,7 @@ flowchart TD
     HardCap -- Yes --> RejectCap["Reject: Waitlist Full"]
     HardCap -- No --> ActiveCap{"Active Roster < max_players?"}
     ActiveCap -- No --> Reserve["Assign to RESERVE Queue"]
-    ActiveCap -- Yes --> RoleWindow{"Inside Role Priority Window?"}
-    RoleWindow -- No --> Active["Assign to ACTIVE Roster"]
-    RoleWindow -- Yes --> CalcNeeded["Compute Remaining Reserved Role Slots"]
-    CalcNeeded --> SlotsCheck{"Remaining Free Slots <= Reserved Needed?"}
-    SlotsCheck -- No --> Active
-    SlotsCheck -- Yes --> HasRole{"Participant Matches Priority Role?"}
-    HasRole -- Yes --> Active
-    HasRole -- No --> Reserve
+    ActiveCap -- Yes --> Active["Assign to ACTIVE Roster"]
     Active --> Commit["Commit UoW & Evict Redis Cache (DB 1)"]
     Reserve --> Commit
     Commit --> Notify["Publish Roster Update Event (DB 2)"]
@@ -149,7 +142,7 @@ flowchart TD
 
 - **Multi-Tenant Group & Channel Orchestration**: Manage multiple independent clubs or corporate departments from a single deployment; each tenant maintains isolated configuration defaults, schedules, rosters, and leaderboards, with `REGISTRATION_MODE` supporting both instant self-service (`open_saas`) and gated enterprise onboarding (`approval_required`).
 - **JSON-Catalog Localization (`EN` / `RU` / `CS`)**: Unified zero-code-change `LocaleCatalog` (`app/locales/*.json`) defaulting universally to English with automatic locale discovery and CI placeholder-parity enforcement across Bot, Services, Scheduler, and Mini Apps.
-- **Sport Presets & Tenant Policy Engine**: Built-in `SportPresets` (`football`, `futsal`, `volleyball`, `basketball`, `generic`) and per-tenant JSONB `TenantPolicy` governing free cancellation windows, rating deltas, and dynamic organizer contacts.
+- **Multi-Domain Presets & Tenant Policy Engine**: Nine declarative presets in `app/core/presets/sport_presets.json` (`football`, `futsal`, `volleyball`, `basketball`, `padel`, `trip`, `book_club`, `board_games`, `generic`) paired with per-tenant JSONB `TenantPolicy` governing free cancellation windows, rating deltas, and dynamic organizer contacts.
 - **3-Mode Billing & Czech QR Platba (`SPAYD 1.0`)**: Supports `manual` transfers, `spayd_qr` (ČNB Mod-11 IBAN conversion + offline pure-Python SVG QR generation), and `free_corporate` zero-cost company events.
 - **Mobile-First Telegram Mini Apps**:
   - **Match Creator & Editor** (`index.html`, `edit_game.html`): Date/time scheduling, pitch capacity, role windows, and fee configuration.
@@ -273,7 +266,7 @@ PYTHONPATH=. uv run pytest
 
 - **[Enterprise Architecture & Domain Design (`v3.0`)](./docs/ARCHITECTURE.md)** — Hexagonal (Ports & Adapters) boundaries, `UnitOfWork` + 8 domain repositories, Redis Streams Outbox, and ADRs 01–09.
 - **[Security Architecture, Threat Model & Compliance](./docs/SECURITY.md)** — Telegram WebApp `initData` HMAC-SHA256 verification, BOLA/IDOR tenant guards, `AuditLog` ledger, and Zero-Trust Kubernetes `NetworkPolicy`.
-- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical results for 100-player flash-crowd slot allocation (`p99 = 0.276 ms`), 3-team `2-opt` matchmaking, and `TelegramRenderDebouncer` coalescing.
+- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical PostgreSQL 15 flash-crowd slot allocation (`0` overbookings, `84` FIFO reserve), 4-way `2-opt` ablation (`-79.5%` gap reduction), real Uvicorn load curves (`1,949.4 RPS` peak), and `TelegramRenderDebouncer` sustained coalescing (`245` passing CI tests).
 - **[Configuration, Tenant Policy & Localization Guide](./docs/CONFIGURATION_AND_I18N.md)** — `EN/RU/CS` JSON locale catalog, `SportPresets`, `TenantPolicy` schema, Czech `SPAYD 1.0` QR Platba, and `free_corporate` billing mode.
 - **[Developer Sandbox & Workflow Guide](./docs/DEVELOPMENT.md)** — Local Docker Compose sandbox, `DEV_AUTH_BYPASS` browser testing, Cloudflare HTTPS tunnel for mobile WebApps, and CI gates.
 - **[Backup & Disaster Recovery Runbook](./docs/BACKUP_AND_DR.md)** — 3-2-1 backup strategy, `age`/`gpg` encryption, S3/R2 off-site sync, pre-migration hooks, and automated restore drills.
