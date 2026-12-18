@@ -142,16 +142,21 @@ def test_locale_catalog_key_and_placeholder_parity_and_opsec():
 
     if shutil.which("git"):
         tracked_files = subprocess.check_output(
-            ["git", "ls-files"], cwd=REPO_ROOT, text=True
+            ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+            cwd=REPO_ROOT,
+            text=True,
         ).splitlines()
     else:
-        skip_dirs = {".git", ".venv", ".pytest_cache", "__pycache__", ".cache", "node_modules"}
+        skip_dirs = {".git", ".venv", ".pytest_cache", "__pycache__", ".cache", "node_modules", "report"}
         tracked_files = [
             str(p.relative_to(REPO_ROOT))
             for p in REPO_ROOT.rglob("*")
             if p.is_file() and not any(part in skip_dirs for part in p.relative_to(REPO_ROOT).parts)
         ]
     for rel_path in tracked_files:
+        norm_rel = rel_path.replace("\\", "/")
+        if norm_rel.startswith("report/"):
+            continue
         path = REPO_ROOT / rel_path
         if not path.is_file() or path.suffix.lower() in skip_suffixes:
             continue
