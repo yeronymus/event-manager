@@ -787,9 +787,12 @@ async def run_experiment_4b_postgres_pool_curve(
 
         out: list[dict[str, Any]] = []
         for concurrency in levels:
-            req_count = max(100, concurrency * 2)
+            req_count = max(200, concurrency * 2)
+            sent_total = req_count * trials
+            ok_total = 0
             t_rps: list[float] = []
             t_p50: list[float] = []
+            t_p95: list[float] = []
             t_p99: list[float] = []
 
             for _ in range(trials):
@@ -797,25 +800,34 @@ async def run_experiment_4b_postgres_pool_curve(
                 lats: list[float] = []
 
                 async def read_tx() -> None:
+                    nonlocal ok_total
                     async with sem:
                         t0 = time.perf_counter()
                         async with pool.acquire() as conn:
-                            await conn.fetchrow("SELECT id, chat_id, title FROM bench_pool_reads WHERE id = 1")
+                            await conn.fetchrow(
+                                "SELECT id, chat_id, title FROM bench_pool_reads WHERE id = 1"
+                            )
                         lats.append((time.perf_counter() - t0) * 1000.0)
+                        ok_total += 1
 
                 w0 = time.perf_counter()
                 await asyncio.gather(*(read_tx() for _ in range(req_count)))
                 ws = max(1e-6, time.perf_counter() - w0)
                 t_rps.append(req_count / ws)
                 t_p50.append(percentile(lats, 50))
+                t_p95.append(percentile(lats, 95))
                 t_p99.append(percentile(lats, 99))
 
             out.append(
                 {
                     "concurrency": concurrency,
                     "pool_size": pool_size,
+                    "trials": trials,
+                    "ok_total": ok_total,
+                    "sent_total": sent_total,
                     "rps_median": round(statistics.median(t_rps), 1),
                     "p50_median_ms": round(statistics.median(t_p50), 2),
+                    "p95_median_ms": round(statistics.median(t_p95), 2),
                     "p99_median_ms": round(statistics.median(t_p99), 2),
                     "p99_q25_ms": round(percentile(t_p99, 25), 2),
                     "p99_q75_ms": round(percentile(t_p99, 75), 2),
@@ -916,8 +928,10 @@ async def main() -> None:
         print("\n[Experiment 4B] Real PostgreSQL 15 Pool-10 Read Concurrency Curve (5 trials per level)")
         for row in e4b:
             print(
-                f"  C={row['concurrency']:>3}: median_RPS={row['rps_median']:>7}, "
-                f"p50={row['p50_median_ms']:>5} ms, p99={row['p99_median_ms']:>5} "
+                f"  C={row['concurrency']:>3}: ok={row['ok_total']}/{row['sent_total']}, "
+                f"median_RPS={row['rps_median']:>7}, "
+                f"p50={row['p50_median_ms']:>5} ms, p95={row['p95_median_ms']:>5} ms, "
+                f"p99={row['p99_median_ms']:>5} "
                 f"(IQR {row['p99_q25_ms']}..{row['p99_q75_ms']}) ms"
             )
 

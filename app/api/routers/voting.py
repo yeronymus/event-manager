@@ -92,7 +92,7 @@ async def submit_vote(data: VoteRequest, session: AsyncSession = Depends(get_ses
     if votes:
         raise HTTPException(status_code=400, detail="Already voted")
         
-    if data.mvp_team_a == user_id or data.mvp_team_b == user_id:
+    if user_id in (data.mvp_team_a, data.mvp_team_b, data.mvp_team_c):
         raise HTTPException(status_code=400, detail="You cannot vote for yourself")
         
     vote_a = Vote(game_id=data.game_id, voter_id=user_id, target_id=data.mvp_team_a, vote_team=Team.A)
@@ -100,6 +100,15 @@ async def submit_vote(data: VoteRequest, session: AsyncSession = Depends(get_ses
     
     session.add(vote_a)
     session.add(vote_b)
+    if data.mvp_team_c is not None:
+        session.add(
+            Vote(
+                game_id=data.game_id,
+                voter_id=user_id,
+                target_id=data.mvp_team_c,
+                vote_team=Team.C,
+            )
+        )
     
     try:
         await session.commit()

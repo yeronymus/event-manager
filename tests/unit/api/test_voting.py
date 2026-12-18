@@ -92,3 +92,34 @@ async def test_submit_vote_self_vote_error(mock_get_user, mock_validate):
         
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == "You cannot vote for yourself"
+
+
+@pytest.mark.asyncio
+@patch("app.api.routers.voting.validate_init_data", return_value=True)
+@patch("app.api.routers.voting.get_user_from_init_data", return_value=123)
+async def test_submit_vote_three_teams_success(mock_get_user, mock_validate):
+    session = AsyncMock()
+    session.add = MagicMock()
+
+    mock_signup_check = MagicMock()
+    mock_signup_check.scalar_one_or_none.return_value = MagicMock(spec=Signup)
+    mock_votes_check = MagicMock()
+    mock_votes_check.scalars.return_value.all.return_value = []
+    session.execute.side_effect = [mock_signup_check, mock_votes_check]
+
+    req = VoteRequest(
+        initData="mock_init_data", game_id=1, mvp_team_a=456, mvp_team_b=789, mvp_team_c=1011
+    )
+    res = await submit_vote(data=req, session=session)
+    assert res == {"status": "ok"}
+    assert session.add.call_count == 3
+
+    # Self-vote on Team C is also rejected
+    session.execute.side_effect = [mock_signup_check, mock_votes_check]
+    req_self_c = VoteRequest(
+        initData="mock_init_data", game_id=1, mvp_team_a=456, mvp_team_b=789, mvp_team_c=123
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        await submit_vote(data=req_self_c, session=session)
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.detail == "You cannot vote for yourself"

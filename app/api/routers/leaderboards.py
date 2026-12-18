@@ -10,6 +10,7 @@ from app.api.auth import get_user_from_header
 from app.core.repositories.disciplinary_repository import DisciplinaryRepository
 from app.core.repositories.stats_repository import StatsRepository
 from app.core.services.game_numbering import clean_location, get_group_game_number
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.core.timezone import format_tenant_dt, to_tenant_dt
 from app.db.database import get_session
 from app.db.models import Chat, ChatMember, Game, GameStats, PlayerCard, PlayerProfile, Signup, SignupStatus, User
@@ -247,11 +248,17 @@ async def get_group_analytics(
         tot_lates = int(raw_lates) if isinstance(raw_lates, (int, float)) else 0
         late_pct = round((tot_lates / total_g) * 100.0, 1) if total_g > 0 else 0.0
 
+        is_tenant_anon = member_entry is not None and is_anonymized_alias(
+            getattr(member_entry, "full_name", None)
+        )
+        display_name = member_entry.full_name if is_tenant_anon else r.full_name
+        display_username = None if is_tenant_anon else r.username
+
         players_out.append(
             PlayerActivityOut(
                 user_id=uid,
-                full_name=r.full_name,
-                username=r.username,
+                full_name=display_name,
+                username=display_username,
                 position=pos_str if pos_str else None,
                 rating=int(r.rating or 100),
                 total_games=total_g,
@@ -447,10 +454,15 @@ async def get_group_player_detail(
         if hasattr(user.player_position, "value")
         else str(user.player_position or "")
     )
+    is_tenant_anon = member_entry is not None and is_anonymized_alias(
+        getattr(member_entry, "full_name", None)
+    )
+    display_name = member_entry.full_name if is_tenant_anon else user.full_name
+    display_username = None if is_tenant_anon else user.username
     return PlayerProfileDetailOut(
         user_id=user.user_id,
-        full_name=user.full_name,
-        username=user.username,
+        full_name=display_name,
+        username=display_username,
         position=pos_str if pos_str else None,
         rating=prof.rating if prof else (user.rating or 100),
         total_games=prof.games_played if prof else 0,

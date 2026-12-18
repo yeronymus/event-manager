@@ -29,7 +29,11 @@ from app.core.services.saas import (
     get_org_capabilities,
     resolve_plan_tier,
 )
-from app.core.services.shadow_vault import archive_and_anonymize_user, restore_user_from_vault
+from app.core.services.shadow_vault import (
+    archive_and_anonymize_user,
+    is_anonymized_alias,
+    restore_user_from_vault,
+)
 from app.db.database import get_session
 from app.db.models import (
     Chat,
@@ -368,12 +372,16 @@ async def export_group_attendance_csv(
     billing_mode = resolve_billing_mode(getattr(chat, "billing_mode", None) if chat else None).value
 
     stmt = (
-        select(Game, Signup, User, GameStats)
+        select(Game, Signup, User, GameStats, ChatMember)
         .join(Signup, Signup.game_id == Game.id)
         .join(User, User.user_id == Signup.user_id)
         .outerjoin(
             GameStats,
             (GameStats.game_id == Game.id) & (GameStats.user_id == User.user_id),
+        )
+        .outerjoin(
+            ChatMember,
+            (ChatMember.user_id == User.user_id) & (ChatMember.chat_id == chat_id),
         )
         .where(Game.chat_id == chat_id)
         .order_by(Game.date_time.desc(), Signup.id.asc())
@@ -411,7 +419,15 @@ async def export_group_attendance_csv(
             return "'" + val
         return val
 
-    for game, signup, user, stats in rows:
+    for row in rows:
+        if len(row) == 5:
+            game, signup, user, stats, cm = row
+        else:
+            game, signup, user, stats = row
+            cm = None
+        is_tenant_anon = cm is not None and is_anonymized_alias(getattr(cm, "full_name", None))
+        export_full_name = cm.full_name if is_tenant_anon else user.full_name
+        export_username = "" if is_tenant_anon else (user.username or "")
         writer.writerow(
             [
                 game.id,
@@ -419,8 +435,8 @@ async def export_group_attendance_csv(
                 game.date_time.isoformat() if getattr(game, "date_time", None) else "",
                 _safe_csv(clean_location(getattr(game, "location", "")) or ""),
                 user.user_id,
-                _safe_csv(user.full_name),
-                _safe_csv(user.username or ""),
+                _safe_csv(export_full_name),
+                _safe_csv(export_username),
                 signup.status.value if hasattr(signup.status, "value") else str(signup.status),
                 signup.team.value if getattr(signup, "team", None) and hasattr(signup.team, "value") else "",
                 bool(getattr(signup, "is_paid", False)),

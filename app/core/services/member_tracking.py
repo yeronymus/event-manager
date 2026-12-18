@@ -5,6 +5,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.db.models import Chat, ChatAdmin, ChatMember, Position, User
 
 logger = logging.getLogger(__name__)
@@ -30,9 +31,17 @@ async def track_chat_member(
     if not chat:
         return
 
-    # Check if this user is registered or GDPR-anonymized
+    # Check if this user is registered or GDPR-anonymized (globally or in this tenant)
     user_row = await session.scalar(select(User).where(User.user_id == user_id))
     if user_row is not None and getattr(user_row, "is_anonymized", False) is True:
+        return
+    existing_cm = await session.scalar(
+        select(ChatMember).where(
+            ChatMember.chat_id == chat_id,
+            ChatMember.user_id == user_id,
+        )
+    )
+    if existing_cm is not None and is_anonymized_alias(getattr(existing_cm, "full_name", None)):
         return
     is_registered = bool(user_row is not None and not getattr(user_row, "is_guest", False))
 
@@ -76,6 +85,8 @@ async def sync_registered_user_to_chat_members(
     )
     memberships = res.scalars().all()
     for cm in memberships:
+        if is_anonymized_alias(getattr(cm, "full_name", None)):
+            continue
         cm.is_registered = True
         if full_name:
             cm.full_name = full_name

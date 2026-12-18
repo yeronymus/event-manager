@@ -266,7 +266,7 @@ PYTHONPATH=. uv run pytest
 
 - **[Enterprise Architecture & Domain Design (`v3.0`)](./docs/ARCHITECTURE.md)** — Hexagonal (Ports & Adapters) boundaries, `UnitOfWork` + 8 domain repositories, Redis Streams Outbox, and ADRs 01–09.
 - **[Security Architecture, Threat Model & Compliance](./docs/SECURITY.md)** — Telegram WebApp `initData` HMAC-SHA256 verification, BOLA/IDOR tenant guards, `AuditLog` ledger, and Zero-Trust Kubernetes `NetworkPolicy`.
-- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical PostgreSQL 15 5-trial flash-crowd slot allocation (`0` overbookings, `84` FIFO reserve), 4-way `2-opt` ablation (`-79.5%` gap reduction), real Uvicorn 10-trial HTTP + PostgreSQL pool-10 curves (`246` passing CI tests), and `TelegramRenderDebouncer` coalescing.
+- **[Concurrency, Matchmaking & Rate-Limiting Benchmarks](./docs/BENCHMARKS.md)** — Empirical PostgreSQL 15 5-trial flash-crowd slot allocation (`0` overbookings, `84` FIFO reserve), 4-way `2-opt` ablation (`-79.5%` gap reduction), real Uvicorn 10-trial HTTP + PostgreSQL pool-10 curves (`248` passing CI tests), and `TelegramRenderDebouncer` coalescing.
 - **[Configuration, Tenant Policy & Localization Guide](./docs/CONFIGURATION_AND_I18N.md)** — `EN/RU/CS` JSON locale catalog, `SportPresets`, `TenantPolicy` schema, Czech `SPAYD 1.0` QR Platba, and `free_corporate` billing mode.
 - **[Developer Sandbox & Workflow Guide](./docs/DEVELOPMENT.md)** — Local Docker Compose sandbox, `DEV_AUTH_BYPASS` browser testing, Cloudflare HTTPS tunnel for mobile WebApps, and CI gates.
 - **[Backup & Disaster Recovery Runbook](./docs/BACKUP_AND_DR.md)** — 3-2-1 backup strategy, `age`/`gpg` encryption, S3/R2 off-site sync, pre-migration hooks, and automated restore drills.

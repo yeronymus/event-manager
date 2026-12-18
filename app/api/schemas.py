@@ -98,4 +98,5 @@ class VoteRequest(BaseModel):
     game_id: int
     mvp_team_a: int
     mvp_team_b: int
+    mvp_team_c: Optional[int] = None
     initData: str

@@ -11,9 +11,11 @@ from app.core.domain.tenant_policy import resolve_effective_modules
 from app.core.i18n import normalize_locale_code
 from app.core.services.billing import resolve_game_billing
 from app.core.services.cache import cache_service
+from app.core.services.shadow_vault import is_anonymized_alias
 from app.db.database import get_session
 from app.db.models import (
     Chat,
+    ChatMember,
     Game,
     GameStats,
     GameStatus,
@@ -66,7 +68,7 @@ async def get_game_details(
             chat = maybe_chat
 
     result = await session.execute(
-        select(User, Signup, GameStats, PlayerProfile)
+        select(User, Signup, GameStats, PlayerProfile, ChatMember)
         .join(Signup, User.user_id == Signup.user_id)
         .outerjoin(
             GameStats, (GameStats.game_id == game_id) & (GameStats.user_id == User.user_id)
@@ -75,6 +77,10 @@ async def get_game_details(
             PlayerProfile,
             (PlayerProfile.user_id == User.user_id) & (PlayerProfile.chat_id == game.chat_id),
         )
+        .outerjoin(
+            ChatMember,
+            (ChatMember.user_id == User.user_id) & (ChatMember.chat_id == game.chat_id),
+        )
         .where(Signup.game_id == game_id)
         .where(Signup.status.in_([SignupStatus.ACTIVE, SignupStatus.RESERVE]))
         .order_by(Signup.created_at)
@@ -82,7 +88,10 @@ async def get_game_details(
     players_data = result.all()
 
     def serialize_player(p_tuple):
-        if len(p_tuple) == 4:
+        cm = None
+        if len(p_tuple) == 5:
+            user, signup, stats, prof, cm = p_tuple
+        elif len(p_tuple) == 4:
             user, signup, stats, prof = p_tuple
         else:
             user, signup, stats = p_tuple
@@ -93,11 +102,16 @@ async def get_game_details(
             if (prof is not None and getattr(prof, "rating", None) is not None)
             else user.rating
         )
+        eff_name = (
+            cm.full_name
+            if (cm is not None and is_anonymized_alias(getattr(cm, "full_name", None)))
+            else user.full_name
+        )
 
         return {
             "id": user.user_id,
             "signup_id": signup.id,
-            "name": user.full_name,
+            "name": eff_name,
             "rating": eff_rating,
             "position": eff_pos.value if eff_pos else "DEF",
             "original_position": user.player_position.value if user.player_position else "DEF",

@@ -40,10 +40,3 @@ spec:
                 name: sports-manager-api
                 port:
                   name: http
-          - path: /webhook
-            pathType: Prefix
-            backend:
-              service:
-                name: sports-manager-api
-                port:
-                  name: http

@@ -47,7 +47,7 @@ RUN chown -R appuser:appuser /app /home/appuser
 USER appuser
 
 # Start the application (run migrations only when RUN_MIGRATIONS is true)
-CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-true}\" = \"true\" ] || [ \"${RUN_MIGRATIONS:-true}\" = \"True\" ]; then alembic upgrade head; fi && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000"]
+CMD ["sh", "-c", "if [ \"${RUN_MIGRATIONS:-true}\" = \"true\" ] || [ \"${RUN_MIGRATIONS:-true}\" = \"True\" ]; then alembic upgrade head; fi && exec uvicorn app.api.main:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,127.0.0.1}\""]
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
   CMD python scripts/container_probe.py || exit 1

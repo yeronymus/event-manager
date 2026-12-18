@@ -8,6 +8,13 @@ from app.core.services.audit import record_audit_log
 from app.core.services.saas import decrypt_secret_envelope, encrypt_secret_envelope
 from app.db.models import ChatMember, OrganizationMember, Position, ShadowIdentityVault, User
 
+ANONYMIZED_ALIAS_PREFIX = "Former Participant #"
+
+
+def is_anonymized_alias(name: Optional[str]) -> bool:
+    """Returns True if the stored name matches a redacted GDPR alias."""
+    return isinstance(name, str) and name.startswith(ANONYMIZED_ALIAS_PREFIX)
+
 
 async def archive_and_anonymize_user(
     session: AsyncSession,
@@ -90,7 +97,7 @@ async def archive_and_anonymize_user(
     }
 
     encrypted_blob = encrypt_secret_envelope(json.dumps(snapshot, ensure_ascii=False))
-    alias = f"Former Participant #{abs(int(user_id)) % 100000:05d}"
+    alias = f"{ANONYMIZED_ALIAS_PREFIX}{abs(int(user_id)) % 100000:05d}"
 
     vault_entry = ShadowIdentityVault(
         original_user_id=user_id,

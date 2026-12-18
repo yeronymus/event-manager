@@ -258,3 +258,114 @@ async def test_round2_hardening_ratelimit_vault_ads_and_dm_scope(session, monkey
     assert observed_ctx == [-1009501]
 
 
+@pytest.mark.asyncio
+async def test_round3_tenant_anonymization_read_masking_and_no_revert(session):
+    """
+    Verifies Round 3 tenant-scoped anonymization guarantees:
+    - After Group A archives Alice (`chat_id=-1009601`), Group A read endpoints
+      (`/game/{id}`, `/groups/{id}/analytics`, `/groups/{id}/players/{uid}`, CSV export)
+      all render her anonymized alias and strip username, while Group B keeps her real name.
+    - Calling `sync_registered_user_to_chat_members` and `track_chat_member` never reverts
+      an anonymized `ChatMember` row back to plaintext PII.
+    """
+    import datetime
+    from unittest.mock import patch
+    from fastapi import Response
+    from app.api.routers import games, leaderboards, tenants
+    from app.core.services.member_tracking import (
+        sync_registered_user_to_chat_members,
+        track_chat_member,
+    )
+    from app.core.services.shadow_vault import archive_and_anonymize_user
+    from app.db.models import (
+        Chat,
+        ChatAdmin,
+        ChatMember,
+        Game,
+        PlayerProfile,
+        Position,
+        Signup,
+        SignupStatus,
+        User,
+    )
+
+    alice = User(user_id=9601, full_name="Alice Real", username="alice_real", player_position=Position.MID)
+    viewer = User(user_id=9600, full_name="Admin Viewer", username="viewer", player_position=Position.DEF)
+    chat_a = Chat(chat_id=-1009601, title="Group A")
+    chat_b = Chat(chat_id=-1009602, title="Group B")
+    session.add_all([alice, viewer, chat_a, chat_b])
+    await session.flush()
+
+    cm_a = ChatMember(
+        chat_id=-1009601, user_id=9601, full_name="Alice Real", username="alice_real", is_registered=True
+    )
+    cm_b = ChatMember(
+        chat_id=-1009602, user_id=9601, full_name="Alice Real", username="alice_real", is_registered=True
+    )
+    admin_va = ChatAdmin(chat_id=-1009601, user_id=9600)
+    admin_vb = ChatAdmin(chat_id=-1009602, user_id=9600)
+    prof_a = PlayerProfile(user_id=9601, chat_id=-1009601, rating=120)
+    prof_b = PlayerProfile(user_id=9601, chat_id=-1009602, rating=125)
+    game_a = Game(
+        chat_id=-1009601,
+        created_by=9600,
+        date_time=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1),
+        location="Pitch A",
+    )
+    game_b = Game(
+        chat_id=-1009602,
+        created_by=9600,
+        date_time=datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=1),
+        location="Pitch B",
+    )
+    session.add_all([cm_a, cm_b, admin_va, admin_vb, prof_a, prof_b, game_a, game_b])
+    await session.flush()
+
+    session.add_all([
+        Signup(game_id=game_a.id, user_id=9601, status=SignupStatus.ACTIVE),
+        Signup(game_id=game_b.id, user_id=9601, status=SignupStatus.ACTIVE),
+    ])
+    await session.flush()
+
+    res_arch = await archive_and_anonymize_user(
+        session, user_id=9601, actor_user_id=9600, chat_id=-1009601
+    )
+    alias = res_arch["anonymized_alias"]
+
+    with (
+        patch("app.api.routers.games.cache_service.get", new_callable=AsyncMock, return_value=None),
+        patch("app.api.routers.games.cache_service.set", new_callable=AsyncMock),
+    ):
+        det_a = await games.get_game_details(game_a.id, Response(), user_id=9600, session=session)
+        det_b = await games.get_game_details(game_b.id, Response(), user_id=9600, session=session)
+
+    assert [p["name"] for p in det_a["unassigned"]] == [alias]
+    assert [p["name"] for p in det_b["unassigned"]] == ["Alice Real"]
+
+    with patch("app.api.routers.dashboard.check_admin_rights", new_callable=AsyncMock):
+        analytics_a = await leaderboards.get_group_analytics(-1009601, user_id=9600, session=session)
+        detail_a = await leaderboards.get_group_player_detail(
+            -1009601, 9601, user_id=9600, session=session
+        )
+        csv_resp = await tenants.export_group_attendance_csv(
+            -1009601, send_dm=False, user_id=9600, session=session
+        )
+
+    alice_analytics = next(p for p in analytics_a.players if p.user_id == 9601)
+    assert alice_analytics.full_name == alias and alice_analytics.username is None
+    assert detail_a.full_name == alias and detail_a.username is None
+
+    csv_text = csv_resp.body.decode("utf-8")
+    assert alias in csv_text
+    assert "Alice Real" not in csv_text
+    assert "alice_real" not in csv_text
+
+    # Re-sync and bot activity observation must NOT revert Group A's anonymized record
+    await sync_registered_user_to_chat_members(session, 9601, "Alice Real", "alice_real")
+    await track_chat_member(session, -1009601, 9601, "Alice Real", "alice_real")
+    await session.refresh(cm_a)
+    await session.refresh(cm_b)
+    assert cm_a.full_name == alias and cm_a.username is None
+    assert cm_b.full_name == "Alice Real"
+
+
