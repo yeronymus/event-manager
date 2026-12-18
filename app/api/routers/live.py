@@ -8,20 +8,26 @@ Real-time Server-Sent Events (SSE) Live-Stream & iCalendar (.ics) Feed Router.
 import asyncio
 from datetime import datetime, timedelta
 import json
-from typing import Dict
+from typing import Annotated, Dict, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from fastapi.responses import Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.auth import get_user_from_header
+from app.api.auth import (
+    get_user_from_header,
+    get_user_from_init_data,
+    validate_init_data,
+    verify_tenant_membership,
+)
 from app.config import settings
 from app.core.domain.ical import (
     CalendarMatchEvent,
     build_icalendar_feed,
     generate_calendar_token,
     verify_calendar_token,
+    verify_stream_token,
 )
 from app.core.domain.tenant_policy import BillingMode, resolve_billing_mode
 from app.core.events import (
@@ -95,15 +101,46 @@ for _ev_cls in (
     event_bus.subscribe(_ev_cls, _on_domain_game_event)
 
 
+async def _resolve_stream_user_id(
+    game_id: int,
+    token: Optional[str] = None,
+    authorization: Optional[str] = None,
+) -> int:
+    if isinstance(authorization, str) and authorization.startswith("tma "):
+        raw_init = authorization.split(" ", 1)[1]
+        if validate_init_data(raw_init, settings.bot_token):
+            uid = get_user_from_init_data(raw_init)
+            if uid is not None:
+                return uid
+    if isinstance(token, str) and token:
+        uid = verify_stream_token(token, game_id, settings.bot_token)
+        if uid is not None:
+            return uid
+    if settings.dev_auth_bypass and settings.app_env == "local_dev":
+        return settings.admin_ids[0] if settings.admin_ids else settings.system_owner_id
+    raise HTTPException(status_code=401, detail="Unauthorized SSE stream request")
+
+
 @router.get("/games/{game_id}/stream")
 async def stream_game_updates(
     game_id: int,
-    max_events: int = Query(0, ge=0, le=100),
+    max_events: Annotated[int, Query(ge=0, le=100)] = 0,
+    token: Annotated[Optional[str], Query()] = None,
+    authorization: Annotated[Optional[str], Header()] = None,
+    session: AsyncSession = Depends(get_session),
 ):
     """
-    Server-Sent Events (SSE) stream for live match roster & score updates.
-    Eliminates 3-second polling storms during flash-crowd registrations.
+    Authenticated Server-Sent Events (SSE) stream for live match roster & score updates.
+    Verifies tenant membership before opening a Redis Pub/Sub subscription.
     """
+    user_id = await _resolve_stream_user_id(
+        game_id=game_id,
+        token=token,
+        authorization=authorization,
+    )
+    game = await session.get(Game, game_id)
+    if game and getattr(game, "chat_id", None):
+        await verify_tenant_membership(game.chat_id, user_id, session)
 
     async def _event_generator():
         last_seen = _game_versions.get(game_id, 0)

@@ -64,6 +64,10 @@ spec:
               value: "false"
             - name: RUN_CONSUMER
               value: "false"
+            - name: DB_POOL_SIZE
+              value: "5"
+            - name: DB_MAX_OVERFLOW
+              value: "5"
           envFrom:
             - secretRef:
                 name: sports-manager-secrets
@@ -159,6 +163,12 @@ spec:
               value: "true"
             - name: RUN_CONSUMER
               value: "true"
+            - name: USE_POLLING
+              value: "true"
+            - name: DB_POOL_SIZE
+              value: "5"
+            - name: DB_MAX_OVERFLOW
+              value: "5"
           envFrom:
             - secretRef:
                 name: sports-manager-secrets

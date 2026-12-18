@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.auth import get_user_from_header
 from app.core.domain.tenant_policy import BillingMode, resolve_billing_mode
 from app.core.i18n import t
+from app.core.logging_config import tenant_chat_id_var
 from app.core.repositories.signup_repository import SignupRepository
 from app.core.services.audit import record_audit_log
 from app.core.services.game_numbering import get_group_game_number
@@ -120,6 +121,7 @@ async def notify_player_payment(
         payment=pay_display,
     )
 
+    ctx_tok = tenant_chat_id_var.set(game.chat_id)
     try:
         await bot.send_message(target_user_id, msg, parse_mode="HTML")
         log_entry = {"status": "delivered", "time": now_str, "detail": "Delivered via DM"}
@@ -145,6 +147,8 @@ async def notify_player_payment(
             "time": now_str,
             "detail": err_str,
         }
+    finally:
+        tenant_chat_id_var.reset(ctx_tok)
 
 
 @router.post("/games/{game_id}/notify_all_pm")
@@ -231,6 +235,7 @@ async def notify_all_unpaid_pm(
             payment=pay_display,
         )
 
+        ctx_tok = tenant_chat_id_var.set(game.chat_id)
         try:
             await bot.send_message(target_uid, msg, parse_mode="HTML")
             log_entry = {
@@ -261,6 +266,8 @@ async def notify_all_unpaid_pm(
             )
             results[str(target_uid)] = log_entry
             counts[deliv_status] += 1
+        finally:
+            tenant_chat_id_var.reset(ctx_tok)
 
     return {
         "status": "ok",

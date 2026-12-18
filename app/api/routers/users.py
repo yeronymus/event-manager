@@ -21,6 +21,8 @@ from app.core.services.cache import cache_service
 from app.db.database import get_session
 from app.db.models import (
     Chat,
+    ChatAdmin,
+    ChatMember,
     Game,
     GameStats,
     GameStatus,
@@ -43,6 +45,7 @@ async def get_chat_admins(
     user_id: int = Depends(get_user_from_header),
     session: AsyncSession = Depends(get_session),
 ):
+    await verify_tenant_membership(chat_id, user_id, session)
     cache_key = f"chat_admins_tg:{chat_id}"
     try:
         cached = await cache_service.get(cache_key)
@@ -303,7 +306,7 @@ async def get_my_profile(
         raise HTTPException(status_code=404, detail="User not found")
 
     try:
-        if authorization and authorization.startswith("tma "):
+        if authorization and authorization.startswith("tma ") and getattr(user, "is_anonymized", False) is not True:
             raw_init = authorization.split(" ", 1)[1]
             params = dict(urllib.parse.parse_qsl(raw_init))
             if "user" in params:
@@ -488,22 +491,70 @@ async def register_user(
         user.alt_positions = alt_positions
 
     if chat_id:
-        try:
-            resolved_cids = _resolve_chat_ids(int(chat_id))
-            chat_stmt = select(Chat).where(Chat.chat_id.in_(resolved_cids))
-            chat = await session.scalar(chat_stmt)
-            target_chat_id = chat.chat_id if chat else int(chat_id)
+        resolved_cids = _resolve_chat_ids(int(chat_id))
+        chat_stmt = select(Chat).where(Chat.chat_id.in_(resolved_cids))
+        chat = await session.scalar(chat_stmt)
+        target_chat_id = chat.chat_id if chat else int(chat_id)
 
-            stmt = select(PlayerProfile).where(
-                PlayerProfile.user_id == user_id,
-                PlayerProfile.chat_id == target_chat_id,
+        # Verify that the caller is genuinely a member of the requested Telegram group
+        # to prevent self-enrollment BOLA bypasses via arbitrary chat_id submission.
+        is_group_member = False
+        existing_cm = await session.scalar(
+            select(ChatMember.id).where(
+                ChatMember.chat_id.in_(resolved_cids),
+                ChatMember.user_id == user_id,
+                ChatMember.status.notin_(["left", "kicked"]),
             )
-            profile = await session.scalar(stmt)
-            if not profile:
-                profile = PlayerProfile(user_id=user_id, chat_id=target_chat_id, rating=100)
-                session.add(profile)
-        except Exception as ex:
-            logger.warning(f"Failed to create initial profile during registration: {ex}")
+        )
+        if existing_cm is not None:
+            is_group_member = True
+        else:
+            existing_prof = await session.scalar(
+                select(PlayerProfile.id).where(
+                    PlayerProfile.chat_id.in_(resolved_cids),
+                    PlayerProfile.user_id == user_id,
+                )
+            )
+            if existing_prof is not None:
+                is_group_member = True
+            else:
+                existing_adm = await session.scalar(
+                    select(ChatAdmin.id).where(
+                        ChatAdmin.chat_id.in_(resolved_cids),
+                        ChatAdmin.user_id == user_id,
+                    )
+                )
+                if existing_adm is not None:
+                    is_group_member = True
+                else:
+                    try:
+                        from app.bot.instance import bot
+
+                        tg_member = await bot.get_chat_member(target_chat_id, user_id)
+                        if getattr(tg_member, "status", None) in (
+                            "member",
+                            "administrator",
+                            "creator",
+                            "restricted",
+                        ):
+                            is_group_member = True
+                    except Exception:
+                        is_group_member = False
+
+        if not is_group_member:
+            raise HTTPException(
+                status_code=403,
+                detail="Access denied: user is not a verified member of this group",
+            )
+
+        stmt = select(PlayerProfile).where(
+            PlayerProfile.user_id == user_id,
+            PlayerProfile.chat_id == target_chat_id,
+        )
+        profile = await session.scalar(stmt)
+        if not profile:
+            profile = PlayerProfile(user_id=user_id, chat_id=target_chat_id, rating=100)
+            session.add(profile)
 
     await session.commit()
     from app.core.services.member_tracking import sync_registered_user_to_chat_members
@@ -747,18 +798,17 @@ async def delete_or_anonymize_my_account(
     session: AsyncSession = Depends(get_session),
 ):
     """
-    GDPR Art. 17 self-service erasure workflow:
-    Anonymizes hot PII across User, ChatMember, and OrganizationMember while archiving
-    an encrypted snapshot in ShadowIdentityVault to preserve relational match history.
+    Irreversible GDPR Art. 17 self-service erasure workflow:
+    Anonymizes hot PII across User, ChatMember, and OrganizationMember and purges any
+    ShadowIdentityVault recovery snapshots while preserving aggregate relational integrity.
     """
-    from app.core.services.shadow_vault import archive_and_anonymize_user
+    from app.core.services.shadow_vault import erase_user_permanently
 
     try:
-        res = await archive_and_anonymize_user(
+        res = await erase_user_permanently(
             session,
             user_id=user_id,
             actor_user_id=user_id,
-            reason="user_self_gdpr_erasure",
         )
         await session.commit()
         return res

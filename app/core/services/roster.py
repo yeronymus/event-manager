@@ -140,10 +140,7 @@ class RosterService:
         # 5. Create signup record
         signup = self.uow.game_repo.create_signup(game_id, user.user_id, status)
 
-        # Invalidate Cache (immediate + post-commit hook)
-        from app.core.services.cache import cache_service
-
-        await cache_service.evict(f"game_details:{game_id}")
+        # Defer cache eviction strictly until post-commit (ADR-05)
         if hasattr(self.uow, "defer_cache_eviction"):
             self.uow.defer_cache_eviction(f"game_details:{game_id}")
 
@@ -251,10 +248,7 @@ class RosterService:
                 res_signup.status = SignupStatus.ACTIVE
                 promoted_user = res_user
 
-        # Invalidate Cache (immediate + post-commit hook)
-        from app.core.services.cache import cache_service
-
-        await cache_service.evict(f"game_details:{game_id}")
+        # Defer cache eviction strictly until post-commit (ADR-05)
         if hasattr(self.uow, "defer_cache_eviction"):
             self.uow.defer_cache_eviction(f"game_details:{game_id}")
 
@@ -285,10 +279,9 @@ class RosterService:
                 if signup.status != SignupStatus.RESERVE:
                     signup.status = SignupStatus.RESERVE
 
-        # Invalidate Cache
-        from app.core.services.cache import cache_service
-
-        await cache_service.evict(f"game_details:{game_id}")
+        # Defer cache eviction strictly until post-commit (ADR-05)
+        if hasattr(self.uow, "defer_cache_eviction"):
+            self.uow.defer_cache_eviction(f"game_details:{game_id}")
 
         return True
 
@@ -317,15 +310,14 @@ class RosterService:
             players.append(DomainPlayer(user, rating_override=effective_rating))
 
         team_count = game.team_count if game.team_count else 2
+        if team_count not in (2, 3):
+            raise ValueError(f"Unsupported team_count={team_count}; ORM Team enum supports 2 or 3 teams")
         teams = balance_teams(players, team_count=team_count)
 
+        team_enums = (Team.A, Team.B, Team.C)
         user_team_map = {}
         for i, team_list in enumerate(teams):
-            team_enum = Team.A
-            if i == 1:
-                team_enum = Team.B
-            elif i == 2:
-                team_enum = Team.C
+            team_enum = team_enums[i]
             for p in team_list:
                 user_team_map[p.id] = team_enum
 

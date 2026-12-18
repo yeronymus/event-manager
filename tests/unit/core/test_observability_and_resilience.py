@@ -152,9 +152,11 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
         [
             ChatAdmin(chat_id=-1009100, user_id=9101),
             PlayerProfile(chat_id=-1009100, user_id=9102, rating=120),
+            PlayerProfile(chat_id=-1009200, user_id=9102, rating=115),
             PlayerProfile(chat_id=-1009200, user_id=9103, rating=110),
             BotOutboundLog(
                 target_chat_id=9102,
+                source_chat_id=-1009100,
                 direction="dm",
                 method="send_message",
                 content_type="text",
@@ -164,6 +166,7 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
             ),
             BotOutboundLog(
                 target_chat_id=-1009100,
+                source_chat_id=-1009100,
                 direction="group_post",
                 method="send_message",
                 content_type="text",
@@ -171,7 +174,17 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
                 status="sent",
             ),
             BotOutboundLog(
+                target_chat_id=9102,
+                source_chat_id=-1009200,
+                direction="dm",
+                method="send_message",
+                content_type="text",
+                text_preview="Confidential Beta Club DM to shared user Ivan",
+                status="sent",
+            ),
+            BotOutboundLog(
                 target_chat_id=9103,
+                source_chat_id=-1009200,
                 direction="dm",
                 method="send_message",
                 content_type="text",
@@ -182,7 +195,7 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
     )
     await session.commit()
 
-    # 1. Group admin sees Alpha Club & Ivan, NEVER outsider_b even if scope="all"
+    # 1. Group admin sees Alpha Club & Alpha-sourced Ivan DM, NEVER Beta Club DMs to shared user 9102 or outsider_b
     res_admin = await bot_logs.get_group_bot_logs(
         chat_id=-1009100,
         scope="all",
@@ -192,6 +205,7 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
     assert res_admin["is_superadmin"] is False
     assert res_admin["total"] == 2
     assert {item["target_chat_id"] for item in res_admin["items"]} == {9102, -1009100}
+    assert all("Confidential Beta Club" not in (item["text_preview"] or "") for item in res_admin["items"])
 
     # 2. Search & status filtering resolves user name/username
     res_search = await bot_logs.get_group_bot_logs(
@@ -205,7 +219,7 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
     assert res_search["items"][0]["recipient_name"] == "Ivan Petrov"
     assert res_search["items"][0]["recipient_username"] == "ivanp"
 
-    # 3. Superadmin can toggle scope="all" and inspect all 3 logs
+    # 3. Superadmin can toggle scope="all" and inspect all 4 logs
     res_super = await bot_logs.get_group_bot_logs(
         chat_id=-1009100,
         scope="all",
@@ -213,7 +227,7 @@ async def test_bot_logs_api_tenant_isolation_and_filters(session, monkeypatch):
         session=session,
     )
     assert res_super["is_superadmin"] is True
-    assert res_super["total"] == 3
+    assert res_super["total"] == 4
 
 
 @pytest.mark.asyncio
@@ -294,37 +308,74 @@ def test_prometheus_metrics_expose_domain_counters():
 def test_all_api_routes_enforce_auth_or_explicit_allowlist():
     """
     Application-level tenant-isolation & auth CI guard:
-    every FastAPI route under `/api/` must declare an authentication/tenant
-    dependency unless explicitly allowlisted (e.g., Telegram webhook verified
-    by HMAC secret header, or local_dev/staging sandbox routes).
+    unpacks every FastAPI APIRoute (including `_IncludedRouter.effective_route_contexts()`)
+    and verifies every `/api/` endpoint either:
+      1. Declares an authentication/tenant `Depends(...)` in `sub.dependencies` (not endpoint name!),
+      2. Enforces inline HMAC/token checks (e.g. legacy TMA body/query `validate_init_data` or signed SSE/iCal token), OR
+      3. Is in the minimal explicit public allowlist.
     """
+    import inspect
+
     from fastapi.routing import APIRoute
 
     from app.api.main import app
 
-    def _collect_dep_names(dep) -> set[str]:
+    def _unpack_api_routes(routes):
+        unpacked = []
+        for r in routes:
+            if isinstance(r, APIRoute):
+                unpacked.append((r.path, r))
+            elif hasattr(r, "effective_route_contexts"):
+                for ctx in r.effective_route_contexts():
+                    if hasattr(ctx, "path") and hasattr(ctx, "dependant"):
+                        unpacked.append((ctx.path, ctx))
+        return [(p, rt) for p, rt in unpacked if p.startswith("/api/")]
+
+    def _collect_depends_only(dependant) -> set[str]:
         names: set[str] = set()
-        if dep.call is not None:
-            names.add(getattr(dep.call, "__name__", str(dep.call)))
-        for sub in dep.dependencies:
-            names |= _collect_dep_names(sub)
+        for sub in getattr(dependant, "dependencies", []):
+            if sub.call is not None:
+                names.add(getattr(sub.call, "__name__", str(sub.call)))
+            names |= _collect_depends_only(sub)
         return names
 
-    explicit_allowlist = {"/api/webhook"}
-    unprotected: list[str] = []
+    public_allowlist = {
+        "/api/webhook",
+        "/api/locales",
+        "/api/locales/{lang}",
+        "/api/presets/sports",
+        "/api/tenants/public-rules",
+        "/api/v1/locales",
+        "/api/v1/locales/{lang}",
+        "/api/v1/presets/sports",
+        "/api/v1/tenants/public-rules",
+        "/api/v1/calendar/{token}.ics",
+    }
 
-    for route in app.routes:
-        if not isinstance(route, APIRoute) or not route.path.startswith("/api/"):
+    api_routes = _unpack_api_routes(app.routes)
+    # Guard against trivial empty-loop passes on FastAPI internals changes
+    assert len(api_routes) >= 90, f"Expected >= 90 /api/ routes unpacked, got {len(api_routes)}"
+
+    unprotected: list[str] = []
+    for full_path, route in api_routes:
+        if full_path in public_allowlist or full_path.startswith("/api/sandbox"):
             continue
-        if route.path in explicit_allowlist or route.path.startswith("/api/sandbox"):
-            continue
-        dep_names = _collect_dep_names(route.dependant)
-        has_auth = any(
-            any(tok in name.lower() for tok in ("auth", "user", "admin", "tenant", "owner", "init_data"))
+        dep_names = _collect_depends_only(route.dependant)
+        has_auth_dep = any(
+            any(tok in name.lower() for tok in ("auth", "user", "admin", "tenant", "owner", "header", "stream"))
             for name in dep_names
         )
-        if not has_auth:
-            unprotected.append(f"{sorted(route.methods)} {route.path}")
+        if has_auth_dep:
+            continue
+        # Legacy body/query HMAC routes (admin.py, voting.py, live.py) must explicitly verify initData / stream token
+        src = inspect.getsource(route.endpoint)
+        has_inline_hmac = (
+            "validate_init_data" in src
+            or "verify_admin" in src
+            or "_resolve_stream_user_id" in src
+        )
+        if not has_inline_hmac:
+            unprotected.append(f"{sorted(route.methods)} {full_path}")
 
     assert not unprotected, f"Unprotected API routes detected: {unprotected}"
 

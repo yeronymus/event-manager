@@ -6,6 +6,7 @@ import sys
 from typing import Optional
 
 request_id_var: ContextVar[Optional[str]] = ContextVar("request_id_var", default=None)
+tenant_chat_id_var: ContextVar[Optional[int]] = ContextVar("tenant_chat_id_var", default=None)
 
 
 class JsonLogFormatter(logging.Formatter):

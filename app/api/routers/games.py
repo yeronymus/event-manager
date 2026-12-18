@@ -41,16 +41,22 @@ async def get_game_details(
     cache_key = f"game_details:{game_id}"
     cached_data = await cache_service.get(cache_key)
     if cached_data:
-        if cached_data.get("chat_id") and cached_data.get("status") != GameStatus.OPEN.value:
+        if cached_data.get("chat_id"):
             await verify_tenant_membership(cached_data["chat_id"], user_id, session)
-        return cached_data
+        from app.config import settings
+        from app.core.domain.ical import generate_stream_token
+
+        return {
+            **cached_data,
+            "stream_token": generate_stream_token(user_id, game_id, settings.bot_token),
+        }
 
     result = await session.execute(select(Game).where(Game.id == game_id))
     game = result.scalar_one_or_none()
     if not game:
         raise HTTPException(status_code=404, detail="Game not found")
 
-    if getattr(game, "chat_id", None) and game.status != GameStatus.OPEN:
+    if getattr(game, "chat_id", None):
         await verify_tenant_membership(game.chat_id, user_id, session)
 
     chat = None
@@ -172,7 +178,13 @@ async def get_game_details(
     }
 
     await cache_service.set(cache_key, response_data, ttl=300)
-    return response_data
+    from app.config import settings
+    from app.core.domain.ical import generate_stream_token
+
+    return {
+        **response_data,
+        "stream_token": generate_stream_token(user_id, game_id, settings.bot_token),
+    }
 
 
 @router.get("/history/{chat_id}")

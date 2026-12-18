@@ -174,11 +174,12 @@ async def assert_can_create_event(
 
 
 def _derive_fernet_key(secret: Optional[str] = None) -> bytes:
-    resolved = secret or getattr(settings, "vault_master_key", "") or settings.bot_token
-    if not resolved:
-        if settings.app_env == "production":
-            raise RuntimeError("VAULT_MASTER_KEY or BOT_TOKEN must be configured in production")
-        resolved = "default-enterprise-kms-secret"
+    kms_secret = secret or getattr(settings, "vault_master_key", "")
+    if settings.app_env == "production" and not kms_secret:
+        raise RuntimeError(
+            "VAULT_MASTER_KEY must be explicitly configured in production (fail-closed)"
+        )
+    resolved = kms_secret or settings.bot_token or "default-enterprise-kms-secret"
     digest = hashlib.sha256(resolved.encode("utf-8")).digest()
     return base64.urlsafe_b64encode(digest)
 

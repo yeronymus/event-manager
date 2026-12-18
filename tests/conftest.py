@@ -6,6 +6,7 @@ from sqlalchemy import JSON
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 # Ensure test suite runs hermetically without requiring a local .env file
+os.environ.setdefault("APP_ENV", "test")
 os.environ.setdefault("BOT_TOKEN", "123456789:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghi")
 
 from app.db.database import Base  # noqa: E402

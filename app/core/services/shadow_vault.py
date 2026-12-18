@@ -1,7 +1,7 @@
 import json
 from typing import Any, Dict, Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.services.audit import record_audit_log
@@ -140,9 +140,23 @@ async def restore_user_from_vault(
         .order_by(ShadowIdentityVault.id.desc())
         .limit(1)
     )
+    if chat_id is not None:
+        stmt = (
+            select(ShadowIdentityVault)
+            .where(
+                ShadowIdentityVault.original_user_id == user_id,
+                (ShadowIdentityVault.chat_id == chat_id) | (ShadowIdentityVault.chat_id.is_(None)),
+            )
+            .order_by(ShadowIdentityVault.id.desc())
+            .limit(1)
+        )
     vault_entry = (await session.execute(stmt)).scalar_one_or_none()
     if not vault_entry:
         raise ValueError(f"No ShadowIdentityVault snapshot found for user {user_id}")
+    if vault_entry.archived_reason == "user_self_gdpr_erasure" and actor_user_id != user_id:
+        raise PermissionError("Cannot restore a user who requested self-service GDPR erasure")
+    if chat_id is not None and vault_entry.chat_id is not None and vault_entry.chat_id != chat_id:
+        raise PermissionError("Vault snapshot belongs to a different tenant")
 
     decrypted_json = decrypt_secret_envelope(vault_entry.encrypted_payload)
     snapshot = json.loads(decrypted_json)
@@ -199,4 +213,66 @@ async def restore_user_from_vault(
         "user_id": user_id,
         "full_name": user.full_name,
         "username": user.username,
+    }
+
+
+async def erase_user_permanently(
+    session: AsyncSession,
+    user_id: int,
+    actor_user_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """
+    Irreversible GDPR Art. 17 self-service erasure workflow:
+    - Anonymizes all hot PII (`User`, `ChatMember`, `OrganizationMember`) while preserving
+      non-PII foreign-key statistics (`Signup`, `GameStats`, `RatingHistory`).
+    - Permanently purges any existing `ShadowIdentityVault` recovery snapshots so erased
+      personal identity can never be re-identified or restored.
+    """
+    user = await session.get(User, user_id)
+    if not user:
+        raise ValueError(f"User {user_id} not found")
+
+    alias = f"Former Participant #{abs(int(user_id)) % 100000:05d}"
+
+    await session.execute(
+        delete(ShadowIdentityVault).where(ShadowIdentityVault.original_user_id == user_id)
+    )
+
+    user.full_name = alias
+    user.username = None
+    user.is_anonymized = True
+
+    cm_rows = (
+        await session.execute(select(ChatMember).where(ChatMember.user_id == user_id))
+    ).scalars().all()
+    for cm in cm_rows:
+        cm.full_name = alias
+        cm.username = None
+        cm.admin_note = None
+        cm.loyalty_card_id = None
+
+    org_rows = (
+        await session.execute(
+            select(OrganizationMember).where(OrganizationMember.user_id == user_id)
+        )
+    ).scalars().all()
+    for om in org_rows:
+        om.work_email = None
+
+    record_audit_log(
+        session,
+        action="USER_GDPR_ERASED_PERMANENTLY",
+        actor_user_id=actor_user_id or user_id,
+        chat_id=None,
+        target_type="user",
+        target_id=user_id,
+        payload={"anonymized_alias": alias, "irreversible": True},
+    )
+
+    await session.flush()
+    return {
+        "status": "erased",
+        "user_id": user_id,
+        "anonymized_alias": alias,
+        "irreversible": True,
     }

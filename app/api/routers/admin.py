@@ -301,7 +301,7 @@ async def admin_update_teams(
             async def send_notify(uid):
                 try:
                     u = await session.get(User, uid)
-                    user_lang = "ru"
+                    user_lang = "en"
                     if u and getattr(u, "language", None):
                         user_lang = (
                             u.language.value

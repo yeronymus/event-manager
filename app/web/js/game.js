@@ -769,7 +769,10 @@ function startLivePolling() {
     // Primary real-time channel: Server-Sent Events (SSE) push stream (<50ms latency, zero DB polling storm)
     if (typeof EventSource !== 'undefined' && gameId) {
         try {
-            liveEventSource = new EventSource(`/api/v1/games/${gameId}/stream`);
+            const streamUrl = gameData && gameData.stream_token
+                ? `/api/v1/games/${gameId}/stream?token=${encodeURIComponent(gameData.stream_token)}`
+                : `/api/v1/games/${gameId}/stream`;
+            liveEventSource = new EventSource(streamUrl);
             liveEventSource.onmessage = (ev) => {
                 try {
                     const msg = JSON.parse(ev.data || '{}');

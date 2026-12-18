@@ -65,12 +65,17 @@ async def main():
     from app.infrastructure.scheduler.service import SchedulerService
     from app.scheduler.tasks import check_unopened_voting_task
 
-    SchedulerService().schedule_periodic_unopened_voting_check()
+    sched_svc = SchedulerService()
+    sched_svc.schedule_periodic_unopened_voting_check()
+    sched_svc.schedule_periodic_data_retention()
     asyncio.create_task(check_unopened_voting_task())
 
     sched_tick_task = asyncio.create_task(_scheduler_tick(scheduler))
 
     logger.info("Starting messaging consumer...")
+    from app.bot.listeners import setup_listeners
+
+    setup_listeners()
     await msg_consumer.start()
 
     logger.info("Initializing bot commands and webhook...")

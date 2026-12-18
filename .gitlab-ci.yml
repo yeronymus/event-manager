@@ -66,14 +66,24 @@ integration_tests:
       "
     - |
       uv run python -c "
-      import asyncio
+      import asyncio, subprocess, sys
+      from sqlalchemy import text
+      import app.db.models  # noqa: F401
       from app.db.database import Base, engine
-      async def main():
+
+      heads = subprocess.check_output([sys.executable, '-m', 'alembic', 'heads'], text=True).strip().splitlines()
+      assert len(heads) == 1, f'Expected single Alembic head, got: {heads}'
+      print('Verified single Alembic head:', heads[0])
+
+      async def bootstrap():
           async with engine.begin() as conn:
               await conn.run_sync(Base.metadata.create_all)
-      asyncio.run(main())
+              await conn.execute(text('DROP TABLE IF EXISTS bot_outbound_logs CASCADE;'))
+      asyncio.run(bootstrap())
       "
-    - uv run alembic stamp head
+    - uv run alembic stamp a2b3c4d5e6f7
+    - uv run alembic upgrade head
+    - uv run alembic downgrade a2b3c4d5e6f7
     - uv run alembic upgrade head
     - uv run python scripts/health_check.py
     - PYTHONPATH=. uv run pytest tests/ -v --tb=short

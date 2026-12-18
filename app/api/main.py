@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 import hmac
 import logging
+import hashlib
 from typing import Optional
 import uuid
 
@@ -155,11 +156,13 @@ async def add_no_cache_and_rate_limit(request: Request, call_next):
         if request.url.path.startswith("/api/"):
             from app.core.services.saas import check_tenant_rate_limit_async
 
-            tenant_key = (
-                request.headers.get("X-Tenant-Id")
-                or request.query_params.get("chat_id")
-                or (request.client.host if request.client else "global")
-            )
+            auth_hdr = request.headers.get("Authorization") or ""
+            if auth_hdr.startswith("tma ") and len(auth_hdr) > 12:
+                # Bind quota to cryptographic auth token digest rather than untrusted X-Tenant-Id header
+                caller_digest = hashlib.sha256(auth_hdr.encode("utf-8")).hexdigest()[:16]
+                tenant_key = f"tma:{caller_digest}"
+            else:
+                tenant_key = f"ip:{request.client.host if request.client else 'global'}"
             if not await check_tenant_rate_limit_async(f"api:{tenant_key}", limit_rps=120):
                 TENANT_RATE_LIMIT_REJECTIONS_TOTAL.inc()
                 resp_429 = JSONResponse(

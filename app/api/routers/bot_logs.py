@@ -1,7 +1,7 @@
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import get_user_from_header
@@ -53,30 +53,19 @@ async def get_group_bot_logs(
     filters = []
 
     if not use_global_scope:
-        allowed_targets: set[int] = {int(chat_id)}
+        group_targets: set[int] = {int(chat_id)}
         if chat_obj and getattr(chat_obj, "channel_id", None):
-            allowed_targets.add(int(chat_obj.channel_id))
+            group_targets.add(int(chat_obj.channel_id))
 
-        prof_uids = (
-            await session.execute(
-                select(PlayerProfile.user_id).where(PlayerProfile.chat_id == chat_id)
+        filters.append(
+            or_(
+                BotOutboundLog.target_chat_id.in_(group_targets),
+                and_(
+                    BotOutboundLog.direction == "dm",
+                    BotOutboundLog.source_chat_id == int(chat_id),
+                ),
             )
-        ).scalars().all()
-        member_uids = (
-            await session.execute(
-                select(ChatMember.user_id).where(ChatMember.chat_id == chat_id)
-            )
-        ).scalars().all()
-        admin_uids = (
-            await session.execute(
-                select(ChatAdmin.user_id).where(ChatAdmin.chat_id == chat_id)
-            )
-        ).scalars().all()
-        allowed_targets.update(int(uid) for uid in prof_uids if uid is not None)
-        allowed_targets.update(int(uid) for uid in member_uids if uid is not None)
-        allowed_targets.update(int(uid) for uid in admin_uids if uid is not None)
-
-        filters.append(BotOutboundLog.target_chat_id.in_(allowed_targets))
+        )
 
     if direction in ("dm", "group_post"):
         filters.append(BotOutboundLog.direction == direction)

@@ -1,5 +1,6 @@
 import asyncio
 from dataclasses import dataclass, field
+import inspect
 import logging
 from typing import Any, Callable, Dict, List, Optional, Tuple, Type
 
@@ -138,7 +139,29 @@ def deserialize_event(topic: str, data: Dict[str, Any]) -> Optional[Event]:
     if topic == "TeamsPublishedEvent":
         return TeamsPublishedEvent(game_id=int(data["game_id"]))
     if topic in ("PlayerJoinedEvent", "PlayerLeftEvent") and "game_id" in data:
-        return GameStateChangedEvent(game_id=int(data["game_id"]))
+        from types import SimpleNamespace
+        from app.core.services.roster import PlayerJoinedEvent, PlayerLeftEvent
+
+        if topic == "PlayerJoinedEvent":
+            return PlayerJoinedEvent(
+                game_id=int(data["game_id"]),
+                user_id=int(data.get("user_id", 0)),
+                signup=None,
+                is_reserve=bool(data.get("is_reserve", False)),
+                message=str(data.get("message", "")),
+            )
+        promoted_uid = data.get("promoted_user_id")
+        promoted_ref = (
+            SimpleNamespace(user_id=int(promoted_uid))
+            if promoted_uid is not None
+            else None
+        )
+        return PlayerLeftEvent(
+            game_id=int(data["game_id"]),
+            user_id=int(data.get("user_id", 0)),
+            message=str(data.get("message", "")),
+            promoted_user=promoted_ref,
+        )
     return None
 
 
@@ -176,15 +199,15 @@ class EventBus:
 
     async def publish(self, event: Event, *, from_stream: bool = False):
         """
-        Publish an event to all local subscribers.
-        If no local subscribers exist (or stream forwarding is configured) and `from_stream=False`,
-        forwards the serialized event to the distributed Redis Stream outbox.
+        Publish an event to local subscribers (e.g. SSE broadcaster on API pods or
+        bot listeners in worker). Whenever `stream_forwarder` is configured and
+        `from_stream=False`, also forwards the serialized event onto Redis Streams.
         """
         event_type = type(event)
         handlers = self._subscribers.get(event_type, [])
         if handlers:
             await asyncio.gather(*[self._safe_invoke(h, event) for h in handlers])
-        elif self._stream_forwarder is not None and not from_stream:
+        if self._stream_forwarder is not None and not from_stream:
             topic, payload = serialize_event(event)
             try:
                 res = self._stream_forwarder(topic, payload)
@@ -196,7 +219,7 @@ class EventBus:
     async def _safe_invoke(self, handler: Callable[[Event], Any], event: Event):
         """Execute handler and log errors instead of crashing."""
         try:
-            if asyncio.iscoroutinefunction(handler):
+            if inspect.iscoroutinefunction(handler):
                 await handler(event)
             else:
                 handler(event)

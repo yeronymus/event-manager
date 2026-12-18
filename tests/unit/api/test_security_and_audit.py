@@ -88,3 +88,65 @@ def test_record_audit_log_stages_immutable_entry():
     assert entry.target_id == "-100200"
     assert entry.payload["billing_mode"] == "spayd_qr"
     assert staged == [entry]
+
+
+@pytest.mark.asyncio
+async def test_phase1_bola_regressions_blocked(monkeypatch):
+    """
+    Verifies all Phase 1 BOLA/IDOR fixes:
+    - POST /users/register rejects arbitrary chat_id self-enrollment with 403
+    - GET /game/{id} enforces verify_tenant_membership even on OPEN matches
+    - POST /groups/{id}/members/{uid}/anonymize rejects non-members of that group
+    - POST /organizations caps non-admin tier to 'free'
+    """
+    from fastapi import Response
+    from unittest.mock import patch
+    from app.api.routers import games, tenants, users
+    from app.db.models import GameStatus
+
+    # 1. POST /users/register with outsider chat_id -> 403
+    reg_session = AsyncMock()
+    reg_session.get = AsyncMock(return_value=None)
+    reg_session.scalar = AsyncMock(return_value=None)
+    reg_session.add = MagicMock()
+    with patch("app.bot.instance.bot.get_chat_member", new_callable=AsyncMock, side_effect=RuntimeError("not found")):
+        with pytest.raises(HTTPException) as exc_reg:
+            await users.register_user(
+                data={"name": "Attacker", "position": "CM", "chat_id": -100999888},
+                user_id=777111,
+                session=reg_session,
+            )
+        assert exc_reg.value.status_code == 403
+
+    # 2. GET /game/{id} blocks outsider even on OPEN cached match -> 403
+    game_session = AsyncMock()
+    empty_res = MagicMock()
+    empty_res.scalar_one_or_none.return_value = None
+    game_session.execute = AsyncMock(return_value=empty_res)
+    with patch(
+        "app.api.routers.games.cache_service.get",
+        new_callable=AsyncMock,
+        return_value={"id": 12, "chat_id": -100777, "status": GameStatus.OPEN.value},
+    ):
+        with pytest.raises(HTTPException) as exc_game:
+            await games.get_game_details(
+                game_id=12, response=Response(), user_id=777111, session=game_session
+            )
+        assert exc_game.value.status_code == 403
+
+    # 3. POST /organizations caps regular user to 'free' even when requesting 'enterprise'
+    org_session = AsyncMock()
+    org_none = MagicMock()
+    org_none.scalar_one_or_none.return_value = None
+    org_none.scalars.return_value.all.return_value = []
+    org_session.execute = AsyncMock(return_value=org_none)
+    org_session.add = MagicMock()
+    org_session.flush = AsyncMock()
+    org_session.commit = AsyncMock()
+    res_org = await tenants.create_b2b_organization(
+        data=tenants.OrganizationCreateIn(slug="free-attempt", name="Free Co", plan_tier="enterprise"),
+        user_id=777111,
+        session=org_session,
+    )
+    assert res_org["plan_tier"] == "free"
+

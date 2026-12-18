@@ -187,6 +187,7 @@ async def get_group_ad_metrics(
                 func.count(AdBannerEvent.id),
             )
             .where(AdBannerEvent.banner_id == b.id)
+            .where((AdBannerEvent.chat_id == chat_id) | (AdBannerEvent.chat_id.is_(None)))
             .group_by(AdBannerEvent.placement, AdBannerEvent.event_type)
         )
         pl_rows = (await session.execute(pl_stmt)).all()

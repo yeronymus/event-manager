@@ -183,6 +183,9 @@ class MessageConsumer:
                     f"dedup_key={dedup_key} err={exc}"
                 )
                 self._retry_counts.pop(dedup_key, None)
+                from app.core.metrics import REDIS_STREAM_DLQ_TOTAL
+
+                REDIS_STREAM_DLQ_TOTAL.labels(event_type=str(topic or "unknown")).inc()
                 try:
                     await client.xadd(
                         DLQ_STREAM_NAME,

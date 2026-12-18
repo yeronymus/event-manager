@@ -145,11 +145,25 @@ async def test_ical_endpoint_and_my_link():
 
 @pytest.mark.asyncio
 async def test_sse_live_stream_handshake_and_notify():
-    """Verifies SSE /api/v1/games/{id}/stream initial handshake and version increment."""
+    """Verifies SSE /api/v1/games/{id}/stream requires auth + enforces handshake."""
+    from app.config import settings
+    from app.core.domain.ical import generate_stream_token
+
     ver_before = await notify_game_live_subscribers(321)
     assert ver_before >= 1
 
-    stream_resp = await stream_game_updates(game_id=321, max_events=1)
+    session = AsyncMock()
+    session.get = AsyncMock(return_value=None)
+
+    # 1. Unauthenticated access rejected with 401
+    with patch.object(settings, "dev_auth_bypass", False):
+        with pytest.raises(HTTPException) as exc:
+            await stream_game_updates(game_id=321, max_events=1, session=session)
+        assert exc.value.status_code == 401
+
+    # 2. Signed stream token connects cleanly
+    tok = generate_stream_token(7001, 321, settings.bot_token)
+    stream_resp = await stream_game_updates(game_id=321, max_events=1, token=tok, session=session)
     assert stream_resp.media_type == "text/event-stream"
     assert stream_resp.headers.get("X-Accel-Buffering") == "no"
 

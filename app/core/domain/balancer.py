@@ -49,6 +49,7 @@ def get_bucket_for_position_str(pos_str: str) -> BalanceBucket:
     """Maps a position string to a balance bucket."""
     mapping = {
         "GK": BalanceBucket.GK,
+        "DEF": BalanceBucket.DEF,
         "LB": BalanceBucket.DEF,
         "CB": BalanceBucket.DEF,
         "RB": BalanceBucket.DEF,

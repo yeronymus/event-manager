@@ -21,6 +21,7 @@ from app.core.services.audit import record_audit_log
 from app.core.services.billing import calculate_hybrid_settlement, resolve_game_billing
 from app.core.services.game_numbering import clean_location, get_group_game_number
 from app.core.services.saas import (
+    PlanTier,
     assert_can_create_event,
     assert_chat_feature_enabled,
     encrypt_secret_envelope,
@@ -31,6 +32,7 @@ from app.core.services.shadow_vault import archive_and_anonymize_user, restore_u
 from app.db.database import get_session
 from app.db.models import (
     Chat,
+    ChatMember,
     Game,
     GameStatus,
     Language,
@@ -632,10 +634,20 @@ async def anonymize_group_member(
     session: AsyncSession = Depends(get_session),
 ):
     """
-    Archives a user's real identity into the encrypted ShadowIdentityVault (cold storage)
-    and anonymizes their public profile ('Former Participant #ID') for GDPR compliance.
+    Archives a user's identity into the bounded encrypted ShadowIdentityVault (cold storage)
+    and anonymizes their public profile ('Former Participant #ID') for administrative archival.
     """
     await _dash().check_admin_rights(chat_id, user_id, session=session)
+    is_member = (
+        await session.scalar(
+            select(ChatMember.id).where(ChatMember.chat_id == chat_id, ChatMember.user_id == target_user_id)
+        )
+        or await session.scalar(
+            select(PlayerProfile.id).where(PlayerProfile.chat_id == chat_id, PlayerProfile.user_id == target_user_id)
+        )
+    )
+    if not is_member:
+        raise HTTPException(status_code=404, detail="Target user is not a member of this group")
     chat = await session.get(Chat, chat_id)
     org_id = getattr(chat, "organization_id", None) if chat else None
     try:
@@ -645,7 +657,7 @@ async def anonymize_group_member(
             actor_user_id=user_id,
             organization_id=org_id,
             chat_id=chat_id,
-            reason="admin_gdpr_erasure",
+            reason="admin_archive",
         )
         await session.commit()
         return res
@@ -660,8 +672,18 @@ async def restore_group_member(
     user_id: int = Depends(get_user_from_header),
     session: AsyncSession = Depends(get_session),
 ):
-    """Restores an anonymized user's real identity from the encrypted ShadowIdentityVault."""
+    """Restores an anonymized user's identity from the encrypted ShadowIdentityVault."""
     await _dash().check_admin_rights(chat_id, user_id, session=session)
+    is_member = (
+        await session.scalar(
+            select(ChatMember.id).where(ChatMember.chat_id == chat_id, ChatMember.user_id == target_user_id)
+        )
+        or await session.scalar(
+            select(PlayerProfile.id).where(PlayerProfile.chat_id == chat_id, PlayerProfile.user_id == target_user_id)
+        )
+    )
+    if not is_member:
+        raise HTTPException(status_code=404, detail="Target user is not a member of this group")
     try:
         res = await restore_user_from_vault(
             session,
@@ -671,6 +693,8 @@ async def restore_group_member(
         )
         await session.commit()
         return res
+    except PermissionError as e:
+        raise HTTPException(status_code=403, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -683,6 +707,7 @@ async def create_b2b_organization(
 ):
     """
     Creates a top-level B2B Organization (Company / Club) and attaches specified group chats.
+    Non-owner self-service requests are capped at `free` tier unless provisioned by a system admin.
     """
     clean_slug = data.slug.strip().lower().replace(" ", "-")
     existing = (
@@ -691,7 +716,9 @@ async def create_b2b_organization(
     if existing:
         raise HTTPException(status_code=409, detail="Organization slug already exists")
 
-    tier = resolve_plan_tier(data.plan_tier).value
+    requested_tier = resolve_plan_tier(data.plan_tier).value
+    is_platform_admin = user_id == settings.system_owner_id or user_id in settings.admin_ids
+    tier = requested_tier if is_platform_admin else PlanTier.FREE.value
     encrypted_token = (
         encrypt_secret_envelope(data.custom_bot_token) if data.custom_bot_token else None
     )
@@ -764,21 +791,7 @@ async def get_organization_wide_analytics(
     ).scalars().all()
     chat_ids = [c.chat_id for c in chats]
 
-    if not chat_ids:
-        return {
-            "organization_id": org.id,
-            "slug": org.slug,
-            "name": org.name,
-            "plan_tier": org.plan_tier,
-            "branches_count": 0,
-            "total_events": 0,
-            "unique_active_participants": 0,
-            "total_participations": 0,
-            "average_utilization_pct": 0.0,
-            "branches": [],
-        }
-
-    # Verify user is owner/privileged member of org or admin of an attached chat
+    # Verify user is owner/privileged member of org or admin of an attached chat BEFORE returning data
     is_org_privileged = (
         org.owner_user_id == user_id
         or user_id == settings.system_owner_id
@@ -805,6 +818,20 @@ async def get_organization_wide_analytics(
                     continue
             if not is_branch_admin:
                 raise HTTPException(status_code=403, detail="Organization access denied")
+
+    if not chat_ids:
+        return {
+            "organization_id": org.id,
+            "slug": org.slug,
+            "name": org.name,
+            "plan_tier": org.plan_tier,
+            "branches_count": 0,
+            "total_events": 0,
+            "unique_active_participants": 0,
+            "total_participations": 0,
+            "average_utilization_pct": 0.0,
+            "branches": [],
+        }
 
     games = (
         await session.execute(select(Game).where(Game.chat_id.in_(chat_ids)))

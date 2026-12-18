@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import get_user_from_header
+from app.core.logging_config import tenant_chat_id_var
 from app.db.database import get_session
 from app.db.models import ChatMember, PlayerProfile, User
 
@@ -210,6 +211,7 @@ async def warn_unregistered_group_members(
             "full_name": m.full_name or m.username or f"User {m.user_id}",
             "username": m.username,
         }
+        ctx_tok = tenant_chat_id_var.set(chat_id)
         try:
             await bot.send_message(
                 chat_id=m.user_id,
@@ -222,6 +224,8 @@ async def warn_unregistered_group_members(
         except Exception:
             blocked_count += 1
             blocked_users.append(entry)
+        finally:
+            tenant_chat_id_var.reset(ctx_tok)
 
     return {
         "status": "ok",

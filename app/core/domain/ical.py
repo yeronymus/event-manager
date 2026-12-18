@@ -36,6 +36,40 @@ def generate_calendar_token(user_id: int, secret: str) -> str:
     return f"{int(user_id)}.{sig}"
 
 
+def generate_stream_token(user_id: int, game_id: int, secret: str, ttl_seconds: int = 3600) -> str:
+    """
+    Generates a short-lived HMAC token `<user_id>.<game_id>.<exp>.<sig>` for authenticated
+    EventSource SSE connections without exposing TMA initData in URL query parameters.
+    """
+    exp = int(datetime.now(timezone.utc).timestamp()) + max(60, int(ttl_seconds))
+    msg = f"sse:{int(user_id)}:{int(game_id)}:{exp}".encode("utf-8")
+    key = (secret or "default-sse-secret").encode("utf-8")
+    sig = hmac.new(key, msg, hashlib.sha256).hexdigest()[:24]
+    return f"{int(user_id)}.{int(game_id)}.{exp}.{sig}"
+
+
+def verify_stream_token(token: str, game_id: int, secret: str) -> Optional[int]:
+    """Verifies a short-lived SSE token in constant time and returns `user_id` if valid."""
+    if not token or token.count(".") != 3:
+        return None
+    parts = token.split(".", 3)
+    try:
+        uid = int(parts[0])
+        gid = int(parts[1])
+        exp = int(parts[2])
+        provided_sig = parts[3]
+    except ValueError:
+        return None
+    if gid != int(game_id) or exp < int(datetime.now(timezone.utc).timestamp()):
+        return None
+    msg = f"sse:{uid}:{gid}:{exp}".encode("utf-8")
+    key = (secret or "default-sse-secret").encode("utf-8")
+    expected_sig = hmac.new(key, msg, hashlib.sha256).hexdigest()[:24]
+    if hmac.compare_digest(provided_sig, expected_sig):
+        return uid
+    return None
+
+
 def verify_calendar_token(token: str, secret: str) -> Optional[int]:
     """
     Verifies a `<user_id>.<sig>` calendar token in constant time and returns `user_id` if valid.

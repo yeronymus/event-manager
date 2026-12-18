@@ -15,8 +15,10 @@ from app.db.models import (
     OrganizationMember,
     PlayerProfile,
     Position,
+    ShadowIdentityVault,
     User,
 )
+from app.core.services.member_tracking import track_chat_member
 from app.scheduler.tasks import enforce_data_retention_policy
 
 
@@ -60,9 +62,10 @@ async def test_gdpr_self_export_and_hot_pii_anonymization(session):
     assert exported["chat_memberships"][0]["loyalty_card_id"] == "CARD-999"
     assert exported["organization_memberships"][0]["work_email"] == "jan.novak@corp.example"
 
-    # 2. Art. 17 Self-Service Erasure -> hot PII wiped, cold vault preserves snapshot
+    # 2. Art. 17 Irreversible Self-Service Erasure -> hot PII wiped, no decryptable Vault snapshot stored
     del_res = await users.delete_or_anonymize_my_account(user_id=71001, session=session)
-    assert del_res["status"] == "anonymized"
+    assert del_res["status"] == "erased"
+    assert del_res["irreversible"] is True
 
     await session.refresh(user)
     assert user.is_anonymized is True
@@ -85,11 +88,25 @@ async def test_gdpr_self_export_and_hot_pii_anonymization(session):
     ).first()
     assert om.work_email is None
 
-    # 3. Restore from ShadowIdentityVault restores full profile including notes/emails
-    restored = await restore_user_from_vault(session, user_id=71001, actor_user_id=71001)
-    assert restored["status"] == "restored"
-    await session.refresh(user)
-    assert user.full_name == "Jan Novak"
+    # 3. Restore must fail because self-erasure leaves no ShadowIdentityVault snapshot
+    with pytest.raises(ValueError, match="No ShadowIdentityVault snapshot"):
+        await restore_user_from_vault(session, user_id=71001, actor_user_id=71001)
+
+    # 4. Passive chat tracking MUST NOT re-de-anonymize erased users
+    await track_chat_member(
+        session=session,
+        chat_id=-10071001,
+        user_id=71001,
+        username="leaked_handle",
+        full_name="Jan Novak Leaked",
+    )
+    cm_after = (
+        await session.execute(
+            ChatMember.__table__.select().where(ChatMember.user_id == 71001)
+        )
+    ).first()
+    assert cm_after.full_name.startswith("Former Participant #")
+    assert cm_after.username is None
 
 
 @pytest.mark.asyncio
@@ -164,6 +181,14 @@ async def test_enforce_data_retention_policy_purges_expired_records(session):
                 event_type="impression",
                 created_at=recent_ts,
             ),
+            ShadowIdentityVault(
+                original_user_id=9101,
+                chat_id=-1008100,
+                encrypted_payload="expired-ciphertext",
+                anonymized_alias="Former Participant #09101",
+                archived_reason="admin_archive",
+                archived_at=datetime.now(timezone.utc) - timedelta(days=45),
+            ),
         ]
     )
     await session.commit()
@@ -171,6 +196,17 @@ async def test_enforce_data_retention_policy_purges_expired_records(session):
     stats = await enforce_data_retention_policy(session=session)
     assert stats["purged_members"] == 1
     assert stats["purged_events"] == 1
+    assert stats["purged_vault_entries"] == 1
+
+
+def test_vault_key_fails_closed_in_production_without_master_key(monkeypatch):
+    from app.config import settings
+    from app.core.services.saas import _derive_fernet_key
+
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "vault_master_key", "")
+    with pytest.raises(RuntimeError, match="VAULT_MASTER_KEY"):
+        _derive_fernet_key()
 
 
 @pytest.mark.asyncio

@@ -154,7 +154,12 @@ def test_phase11_saas_encryption_rate_limiter_and_rls_sql():
 
 
 @pytest.mark.asyncio
-async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_session: AsyncSession):
+async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(
+    db_session: AsyncSession, monkeypatch
+):
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "system_owner_id", 5001)
     admin = User(
         user_id=5001,
         full_name="Tenant Admin",
@@ -225,6 +230,7 @@ async def test_phase9_to_12_end_to_end_org_settlement_and_shadow_vault(db_sessio
         session=db_session,
     )
     assert org_res["slug"] == "acme-corp"
+    assert org_res["plan_tier"] == "enterprise"
     assert len(org_res["attached_chats"]) == 2
     org_id = org_res["id"]
 

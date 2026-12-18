@@ -303,11 +303,17 @@ async def on_player_left(event: PlayerLeftEvent):
                     location=html.escape(loc_str),
                     date=date_str,
                 )
-                await bot.send_message(
-                    event.promoted_user.user_id,
-                    p_text,
-                    parse_mode="HTML",
-                )
+                from app.core.logging_config import tenant_chat_id_var
+
+                ctx_tok = tenant_chat_id_var.set(game.chat_id if game else None)
+                try:
+                    await bot.send_message(
+                        event.promoted_user.user_id,
+                        p_text,
+                        parse_mode="HTML",
+                    )
+                finally:
+                    tenant_chat_id_var.reset(ctx_tok)
         except Exception as e:
             logger.warning(f"Failed to notify promoted user: {e}")
     await _refresh_full(event.game_id)
@@ -398,6 +404,7 @@ class TelegramRenderDebouncer:
             await asyncio.sleep(delay)
             if game_id in self._dirty:
                 self._dirty.discard(game_id)
+                self.coalesced_drops = max(0, self.coalesced_drops - 1)
                 self._last_run[game_id] = time.monotonic()
                 await self._render_fn(game_id)
         finally:

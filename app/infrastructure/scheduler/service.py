@@ -8,6 +8,7 @@ from app.scheduler.tasks import (
     send_pre_game_reminder_task,
     check_inventory_alerts_task,
     check_unopened_voting_task,
+    enforce_data_retention_policy,
 )
 from app.db.models import Game
 import logging
@@ -90,6 +91,17 @@ class SchedulerService:
             id="check_unopened_voting",
             misfire_grace_time=300,
             replace_existing=True
+        )
+
+    def schedule_periodic_data_retention(self):
+        """Schedules daily GDPR Art. 5(1)(e) retention sweep (members, telemetry, logs, 30d vault TTL)."""
+        scheduler.add_job(
+            enforce_data_retention_policy,
+            'interval',
+            hours=24,
+            id="gdpr_data_retention_sweep",
+            misfire_grace_time=3600,
+            replace_existing=True,
         )
 
     def schedule_gk_release(self, game: Game):

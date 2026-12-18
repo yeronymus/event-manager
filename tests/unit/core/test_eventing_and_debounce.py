@@ -75,6 +75,34 @@ async def test_event_bus_serialization_and_outbox_forwarder():
     await bus.publish(GameStateChangedEvent(game_id=99))
     forwarder.assert_awaited_once_with("GameStateChangedEvent", {"game_id": 99})
 
+    # Even when a local SSE subscriber is registered on an API pod, EventBus MUST
+    # still forward events to the Redis Streams outbox when `from_stream=False`.
+    local_sse_called = []
+
+    async def _local_sse(event):
+        local_sse_called.append(event.game_id)
+
+    from types import SimpleNamespace
+    from app.core.services.roster import PlayerLeftEvent
+
+    bus.subscribe(PlayerLeftEvent, _local_sse)
+    forwarder.reset_mock()
+    left_ev = PlayerLeftEvent(
+        game_id=77,
+        user_id=101,
+        message="Left",
+        promoted_user=SimpleNamespace(user_id=202),
+    )
+    await bus.publish(left_ev)
+    assert local_sse_called == [77]
+    forwarder.assert_awaited_once()
+    topic_left, payload_left = forwarder.call_args.args
+    assert topic_left == "PlayerLeftEvent"
+    restored_left = deserialize_event(topic_left, payload_left)
+    assert isinstance(restored_left, PlayerLeftEvent)
+    assert restored_left.promoted_user is not None
+    assert restored_left.promoted_user.user_id == 202
+
 
 @pytest.mark.asyncio
 async def test_message_consumer_idempotency_and_xautoclaim():

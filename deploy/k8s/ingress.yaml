@@ -9,6 +9,11 @@ metadata:
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: "10m"
     nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      location = /metrics {
+        deny all;
+        return 403;
+      }
 spec:
   ingressClassName: nginx
   tls:

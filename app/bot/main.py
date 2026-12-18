@@ -7,7 +7,6 @@ from app.bot.middlewares import DbSessionMiddleware, InstanceAccessMiddleware, T
 configure_logging(settings.log_format, level=logging.DEBUG if settings.debug else logging.INFO)
 
 from aiogram.fsm.storage.redis import RedisStorage
-from app.bot.listeners import setup_listeners
 
 
 from app.bot.instance import bot
@@ -42,13 +41,16 @@ dp.message.outer_middleware(I18nMiddleware(i18n=i18n_instance))
 dp.callback_query.outer_middleware(TenantMiddleware())
 dp.callback_query.outer_middleware(I18nMiddleware(i18n=i18n_instance))
 
-# Register event bus listeners unconditionally
-setup_listeners()
+# Listeners are registered explicitly at worker/bot runtime (start_bot / worker.py),
+# never at module import time, so RUN_BOT=false API pods stay decoupled.
 
 async def start_bot():
     """
-    Function to start the bot. Called from FastAPI startup event.
+    Function to start the bot. Called from FastAPI/Worker startup.
     """
+    from app.bot.listeners import setup_listeners
+
+    setup_listeners()
     try:
         me = await bot.get_me()
         settings.bot_username = me.username
@@ -155,9 +157,9 @@ async def start_bot():
 
 async def stop_bot():
     """
-    Function to stop the bot (e.g. delete webhook).
+    Gracefully shuts down bot FSM storage and HTTP session without deleting the webhook
+    during rolling restarts.
     """
-    await bot.delete_webhook()
     await dp.storage.close()
     await bot.session.close()
     logging.info("Bot stopped")

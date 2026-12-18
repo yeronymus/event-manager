@@ -30,11 +30,11 @@ async def track_chat_member(
     if not chat:
         return
 
-    # Check if this user is a registered non-guest in the platform
-    reg_user = await session.scalar(
-        select(User.user_id).where(User.user_id == user_id, User.is_guest == False)
-    )
-    is_registered = bool(reg_user is not None)
+    # Check if this user is registered or GDPR-anonymized
+    user_row = await session.scalar(select(User).where(User.user_id == user_id))
+    if user_row is not None and getattr(user_row, "is_anonymized", False) is True:
+        return
+    is_registered = bool(user_row is not None and not getattr(user_row, "is_guest", False))
 
     stmt = insert(ChatMember).values(
         chat_id=chat_id,

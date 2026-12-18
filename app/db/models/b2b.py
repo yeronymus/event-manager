@@ -100,6 +100,7 @@ class BotOutboundLog(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     target_chat_id = Column(BigInteger, nullable=False, index=True)
+    source_chat_id = Column(BigInteger, nullable=True, index=True)
     direction = Column(String(16), nullable=False, index=True)  # "dm" | "group_post"
     method = Column(String(48), nullable=False, index=True)
     content_type = Column(String(24), nullable=False)

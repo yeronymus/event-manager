@@ -1,36 +1,53 @@
 """
-Reproducible Architectural Experiments ("Before vs. After" & Breaking-Point Analysis)
-for B4BPROJ6 Independent Project Report.
+Reproducible Architectural Experiments & Empirical Validation
+for the B4BPROJ6 Independent Project Report.
 
-Runs four empirical experiments:
-  1. Flash-Crowd Concurrency: Naive Check-Then-Insert (TOCTOU) vs. Row-Level Lock
-  2. Telegram API Rate Limit (20 edits/min): Unbuffered Edits vs. TelegramRenderDebouncer
-  3. Team Balancing Quality (200 x 18-player 3-team rosters): Greedy Serpentine vs. 2-opt
-  4. FastAPI Single-Process Concurrency Curve (10 / 50 / 100 / 250 concurrent requests)
+Experiments:
+  1. Flash-Crowd Concurrency: Unlocked READ COMMITTED vs. Pessimistic Row-Level Lock
+     (SELECT ... FOR UPDATE) against real PostgreSQL 15 via BENCH_PG_DSN, or symmetric
+     in-memory fallback when BENCH_PG_DSN is unset.
+  2. Telegram API Rate Limit (20 edits/min): Unthrottled Edits vs. TelegramRenderDebouncer
+     over both a 100-event flash burst and a sustained 60-second burst window.
+  3. Team Balancing Quality (200 x 18-player 3-team rosters): 4-Way Ablation
+     (Bucket-Reset Serpentine, Continuous Serpentine, Weakest-First Greedy,
+     Weakest-First Greedy + 2-opt) + Exact Branch-and-Bound Optimality Gap (30 rosters).
+  4. Real Uvicorn HTTP Concurrency & Tail-Latency Curve (C = 10, 25, 50, 100, 200;
+     5 repeated trials per level reporting mean +/- std).
 
-Run:
-    python scripts/benchmarks/architecture_experiments.py
+Run locally:
+    python scripts/benchmarks/architecture_experiments.py --json-out bench.json
+
+Run Experiment 1 against real PostgreSQL 15:
+    BENCH_PG_DSN="postgresql://bench:bench@127.0.0.1:15432/bench" ^
+      python scripts/benchmarks/architecture_experiments.py --json-out bench.json
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 from datetime import datetime, timezone
+import itertools
+import json
 import os
+from pathlib import Path
 import random
+import socket
 import statistics
+import subprocess
 import sys
 import time
-from pathlib import Path
-from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
 
-ROOT = Path(__file__).resolve().parents[2]
+_resolved = Path(__file__).resolve()
+ROOT = _resolved.parents[2] if len(_resolved.parents) > 2 else _resolved.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 os.environ.setdefault("BOT_TOKEN", "123456:BENCHMARK_TOKEN_PLACEHOLDER")
-os.environ.setdefault("APP_ENV", "local_dev")
-os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("POSTGRES_HOST", "127.0.0.1")
 
 
 def percentile(values: list[float], p: float) -> float:
@@ -42,114 +59,412 @@ def percentile(values: list[float], p: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Experiment 1: Flash-Crowd Concurrency (Naive TOCTOU vs. Serialized Lock)
+# Experiment 1: Flash-Crowd Concurrency (Real PostgreSQL 15 or Symmetric Fallback)
 # ---------------------------------------------------------------------------
-async def run_experiment_1_concurrency(total_users: int = 100, max_players: int = 16) -> dict:
-    # 1A. Naive Check-Then-Insert (no lock; realistic 1ms DB round-trip yield)
+async def run_experiment_1_postgres(
+    pg_dsn: str,
+    total_users: int = 100,
+    max_players: int = 16,
+    pool_size: int = 10,
+) -> dict[str, Any]:
+    import asyncpg
+
+    pool = await asyncpg.create_pool(dsn=pg_dsn, min_size=min(5, pool_size), max_size=pool_size)
+    try:
+        async with pool.acquire() as conn:
+            await conn.execute("DROP TABLE IF EXISTS bench_signups;")
+            await conn.execute("DROP TABLE IF EXISTS bench_games;")
+            await conn.execute(
+                """
+                CREATE TABLE bench_games (
+                    id INT PRIMARY KEY,
+                    max_players INT NOT NULL
+                );
+                """
+            )
+            await conn.execute(
+                """
+                CREATE TABLE bench_signups (
+                    id SERIAL PRIMARY KEY,
+                    game_id INT NOT NULL REFERENCES bench_games(id),
+                    user_id BIGINT NOT NULL,
+                    status VARCHAR(16) NOT NULL,
+                    seq_order BIGINT NOT NULL
+                );
+                """
+            )
+            await conn.execute("INSERT INTO bench_games (id, max_players) VALUES (1, $1);", max_players)
+
+        # 1A. Unlocked READ COMMITTED (check-then-insert TOCTOU race across connections)
+        async def naive_join(uid: int) -> float:
+            t0 = time.perf_counter()
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    active_cnt = await conn.fetchval(
+                        "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                    )
+                    status = "ACTIVE" if active_cnt < max_players else "RESERVE"
+                    await conn.execute(
+                        "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
+                        uid,
+                        status,
+                        uid,
+                    )
+            return (time.perf_counter() - t0) * 1000.0
+
+        t_naive_start = time.perf_counter()
+        naive_latencies = await asyncio.gather(*(naive_join(i) for i in range(1, total_users + 1)))
+        naive_wall_ms = (time.perf_counter() - t_naive_start) * 1000.0
+
+        async with pool.acquire() as conn:
+            naive_active = await conn.fetchval(
+                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+            )
+            naive_reserve = await conn.fetchval(
+                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'RESERVE'"
+            )
+            await conn.execute("TRUNCATE bench_signups RESTART IDENTITY;")
+
+        # 1B. Production Pessimistic Row-Level Lock (SELECT ... FOR UPDATE)
+        arrival_counter = 0
+
+        async def locked_join(uid: int) -> float:
+            nonlocal arrival_counter
+            t0 = time.perf_counter()
+            async with pool.acquire() as conn:
+                async with conn.transaction():
+                    locked_id = await conn.fetchval(
+                        "SELECT id FROM bench_games WHERE id = 1 FOR UPDATE"
+                    )
+                    assert locked_id == 1
+                    arrival_counter += 1
+                    seq = arrival_counter
+                    active_cnt = await conn.fetchval(
+                        "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+                    )
+                    status = "ACTIVE" if active_cnt < max_players else "RESERVE"
+                    await conn.execute(
+                        "INSERT INTO bench_signups (game_id, user_id, status, seq_order) VALUES (1, $1, $2, $3)",
+                        uid,
+                        status,
+                        seq,
+                    )
+            return (time.perf_counter() - t0) * 1000.0
+
+        t_locked_start = time.perf_counter()
+        locked_latencies = await asyncio.gather(*(locked_join(i) for i in range(1, total_users + 1)))
+        locked_wall_ms = (time.perf_counter() - t_locked_start) * 1000.0
+
+        async with pool.acquire() as conn:
+            locked_active = await conn.fetchval(
+                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'ACTIVE'"
+            )
+            locked_reserve = await conn.fetchval(
+                "SELECT COUNT(*) FROM bench_signups WHERE game_id = 1 AND status = 'RESERVE'"
+            )
+            rows = await conn.fetch(
+                "SELECT id, status, seq_order FROM bench_signups WHERE game_id = 1 ORDER BY id ASC"
+            )
+            await conn.execute("DROP TABLE bench_signups;")
+            await conn.execute("DROP TABLE bench_games;")
+
+        # Verify strict FIFO serialization invariant: first 16 are ACTIVE, next 84 are RESERVE in lock order
+        active_seqs = [r["seq_order"] for r in rows if r["status"] == "ACTIVE"]
+        reserve_seqs = [r["seq_order"] for r in rows if r["status"] == "RESERVE"]
+        fifo_preserved = (
+            len(active_seqs) == max_players
+            and len(reserve_seqs) == total_users - max_players
+            and max(active_seqs) < min(reserve_seqs)
+            and reserve_seqs == sorted(reserve_seqs)
+        )
+        assert fifo_preserved, "Strict FIFO reserve invariant failed under FOR UPDATE"
+
+        return {
+            "backend": f"postgresql_15_asyncpg_pool_{pool_size}",
+            "total_users": total_users,
+            "max_players": max_players,
+            "naive_active": int(naive_active),
+            "naive_reserve": int(naive_reserve),
+            "naive_overbooked": max(0, int(naive_active) - max_players),
+            "naive_wall_ms": round(naive_wall_ms, 2),
+            "naive_p50_ms": round(percentile(list(naive_latencies), 50), 2),
+            "naive_p99_ms": round(percentile(list(naive_latencies), 99), 2),
+            "locked_active": int(locked_active),
+            "locked_reserve": int(locked_reserve),
+            "locked_overbooked": max(0, int(locked_active) - max_players),
+            "fifo_preserved": fifo_preserved,
+            "locked_wall_ms": round(locked_wall_ms, 2),
+            "locked_p50_ms": round(percentile(list(locked_latencies), 50), 2),
+            "locked_p95_ms": round(percentile(list(locked_latencies), 95), 2),
+            "locked_p99_ms": round(percentile(list(locked_latencies), 99), 2),
+        }
+    finally:
+        await pool.close()
+
+
+async def run_experiment_1_fallback(total_users: int = 100, max_players: int = 16) -> dict[str, Any]:
+    # Symmetric fallback when PostgreSQL is unreachable (uses identical asyncio.sleep(0) yields)
     naive_active: list[int] = []
     naive_reserve: list[int] = []
+    naive_lat: list[float] = []
 
     async def naive_join(uid: int) -> None:
+        t0 = time.perf_counter()
         current_count = len(naive_active)
-        await asyncio.sleep(0.001)  # Simulated async DB I/O window between SELECT and INSERT
+        await asyncio.sleep(0)
         if current_count < max_players:
             naive_active.append(uid)
         else:
             naive_reserve.append(uid)
+        naive_lat.append((time.perf_counter() - t0) * 1000.0)
 
     t0 = time.perf_counter()
     await asyncio.gather(*(naive_join(i) for i in range(1, total_users + 1)))
     naive_wall_ms = (time.perf_counter() - t0) * 1000.0
 
-    # 1B. Pessimistic Row-Level Lock (SELECT ... FOR UPDATE semantics)
     locked_active: list[int] = []
     locked_reserve: list[int] = []
     row_lock = asyncio.Lock()
-    latencies_ms: list[float] = []
+    locked_lat: list[float] = []
 
     async def locked_join(uid: int) -> None:
-        req_t0 = time.perf_counter()
+        t0 = time.perf_counter()
         async with row_lock:
             current_count = len(locked_active)
-            await asyncio.sleep(0)  # Yield to event loop without Windows 15.6ms timer quantization
+            await asyncio.sleep(0)
             if current_count < max_players:
                 locked_active.append(uid)
             else:
                 locked_reserve.append(uid)
-        latencies_ms.append((time.perf_counter() - req_t0) * 1000.0)
+        locked_lat.append((time.perf_counter() - t0) * 1000.0)
 
     t1 = time.perf_counter()
     await asyncio.gather(*(locked_join(i) for i in range(1, total_users + 1)))
     locked_wall_ms = (time.perf_counter() - t1) * 1000.0
 
     return {
+        "backend": "in_memory_fallback_no_pg_dsn",
         "total_users": total_users,
         "max_players": max_players,
         "naive_active": len(naive_active),
+        "naive_reserve": len(naive_reserve),
         "naive_overbooked": max(0, len(naive_active) - max_players),
         "naive_wall_ms": round(naive_wall_ms, 2),
+        "naive_p50_ms": round(percentile(naive_lat, 50), 2),
+        "naive_p99_ms": round(percentile(naive_lat, 99), 2),
         "locked_active": len(locked_active),
         "locked_reserve": len(locked_reserve),
         "locked_overbooked": max(0, len(locked_active) - max_players),
+        "fifo_preserved": len(locked_active) == max_players,
         "locked_wall_ms": round(locked_wall_ms, 2),
-        "locked_p50_ms": round(percentile(latencies_ms, 50), 2),
-        "locked_p95_ms": round(percentile(latencies_ms, 95), 2),
-        "locked_p99_ms": round(percentile(latencies_ms, 99), 2),
+        "locked_p50_ms": round(percentile(locked_lat, 50), 2),
+        "locked_p95_ms": round(percentile(locked_lat, 95), 2),
+        "locked_p99_ms": round(percentile(locked_lat, 99), 2),
     }
 
 
+async def run_experiment_1_concurrency() -> dict[str, Any]:
+    pg_dsn = os.environ.get("BENCH_PG_DSN", "").strip()
+    if pg_dsn:
+        return await run_experiment_1_postgres(pg_dsn)
+    return await run_experiment_1_fallback()
+
+
 # ---------------------------------------------------------------------------
-# Experiment 2: Telegram Rate Limit (Unbuffered vs. TelegramRenderDebouncer)
+# Experiment 2: Telegram Rate Limit (Flash Burst + Sustained 60s Burst Window)
 # ---------------------------------------------------------------------------
-async def run_experiment_2_rate_limit(burst_events: int = 100, tg_limit_per_min: int = 20) -> dict:
-    from app.bot.listeners import TelegramRenderDebouncer
+async def run_experiment_2_rate_limit(
+    flash_events: int = 100,
+    sustained_events: int = 120,
+    sustained_interval_s: float = 0.5,
+    tg_limit_per_min: int = 20,
+    cooldown_seconds: float = 3.2,
+) -> dict[str, Any]:
+    """
+    Uses a deterministic virtual monotonic clock to run the real production
+    TelegramRenderDebouncer with full cooldown_seconds=3.2 semantics over:
+      (A) A 100-event instantaneous flash burst at t=0.0s
+      (B) A sustained 60-second burst (120 events spaced 0.5s apart)
+    """
+    from app.bot import listeners
 
-    # 2A. Direct unbuffered edits against a simulated Telegram 20 edits/min cap
-    direct_ok = 0
-    direct_429 = 0
-    for _ in range(burst_events):
-        if direct_ok < tg_limit_per_min:
-            direct_ok += 1
-        else:
-            direct_429 += 1
+    orig_sleep = asyncio.sleep
 
-    # 2B. Real TelegramRenderDebouncer (fast cooldown=0.04s to simulate 3.2s window deterministically)
-    deb_ok = 0
-    deb_429 = 0
+    class VirtualClock:
+        def __init__(self) -> None:
+            self.now = 0.0
+            self.scheduled: list[tuple[float, asyncio.Future]] = []
 
-    async def simulated_tg_edit(game_id: int) -> None:
-        nonlocal deb_ok, deb_429
-        if deb_ok < tg_limit_per_min:
-            deb_ok += 1
-        else:
-            deb_429 += 1
+        def monotonic(self) -> float:
+            return self.now
 
-    debouncer = TelegramRenderDebouncer(simulated_tg_edit, cooldown_seconds=0.05)
-    for _ in range(burst_events):
-        await debouncer.trigger(42)
-    await asyncio.sleep(0.09)
+        async def sleep(self, delay: float) -> None:
+            loop = asyncio.get_running_loop()
+            fut = loop.create_future()
+            self.scheduled.append((self.now + max(0.0, delay), fut))
+            await fut
 
-    reduction_pct = (1.0 - (deb_ok + deb_429) / burst_events) * 100.0
+        async def advance_to(self, target: float) -> None:
+            await orig_sleep(0)
+            while True:
+                due = [item for item in self.scheduled if item[0] <= target + 1e-9]
+                if not due:
+                    break
+                due.sort(key=lambda x: x[0])
+                next_t, fut = due[0]
+                self.scheduled.remove((next_t, fut))
+                self.now = next_t
+                if not fut.done():
+                    fut.set_result(None)
+                await orig_sleep(0)
+                await orig_sleep(0)
+            self.now = max(self.now, target)
+
+    # Scenario 2A: Flash Burst (100 simultaneous events in < 100ms)
+    clock_a = VirtualClock()
+    exec_timestamps_a: list[float] = []
+
+    async def render_a(game_id: int) -> None:
+        exec_timestamps_a.append(clock_a.now)
+
+    with (
+        patch.object(listeners.time, "monotonic", clock_a.monotonic),
+        patch.object(listeners.asyncio, "sleep", clock_a.sleep),
+    ):
+        deb_a = listeners.TelegramRenderDebouncer(render_a, cooldown_seconds=cooldown_seconds)
+        for _ in range(flash_events):
+            await deb_a.trigger(42)
+        await clock_a.advance_to(10.0)
+
+    assert len(exec_timestamps_a) + deb_a.coalesced_drops == flash_events
+
+    # Scenario 2B: Sustained 60-second window (120 events @ 2 events/s)
+    clock_b = VirtualClock()
+    exec_timestamps_b: list[float] = []
+
+    async def render_b(game_id: int) -> None:
+        exec_timestamps_b.append(clock_b.now)
+
+    with (
+        patch.object(listeners.time, "monotonic", clock_b.monotonic),
+        patch.object(listeners.asyncio, "sleep", clock_b.sleep),
+    ):
+        deb_b = listeners.TelegramRenderDebouncer(render_b, cooldown_seconds=cooldown_seconds)
+        for step in range(sustained_events):
+            await clock_b.advance_to(step * sustained_interval_s)
+            await deb_b.trigger(42)
+        await clock_b.advance_to(sustained_events * sustained_interval_s + cooldown_seconds + 0.5)
+
+    assert len(exec_timestamps_b) + deb_b.coalesced_drops == sustained_events
+
+    # Verify sliding 60-second window never exceeds tg_limit_per_min
+    max_edits_in_60s = 0
+    for ts in exec_timestamps_b:
+        in_window = sum(1 for other in exec_timestamps_b if ts <= other < ts + 60.0)
+        max_edits_in_60s = max(max_edits_in_60s, in_window)
+
+    unthrottled_429_flash = max(0, flash_events - tg_limit_per_min)
+    unthrottled_429_sustained = max(0, sustained_events - tg_limit_per_min)
+
     return {
-        "burst_events": burst_events,
+        "cooldown_seconds": cooldown_seconds,
         "tg_limit_per_min": tg_limit_per_min,
-        "direct_ok": direct_ok,
-        "direct_429": direct_429,
-        "debounced_calls": deb_ok + deb_429,
-        "debounced_429": deb_429,
-        "reduction_pct": round(reduction_pct, 1),
+        "flash_events": flash_events,
+        "flash_unthrottled_429": unthrottled_429_flash,
+        "flash_debounced_calls": len(exec_timestamps_a),
+        "flash_coalesced_drops": deb_a.coalesced_drops,
+        "flash_debounced_429": max(0, len(exec_timestamps_a) - tg_limit_per_min),
+        "flash_reduction_pct": round((1.0 - len(exec_timestamps_a) / flash_events) * 100.0, 1),
+        "sustained_events": sustained_events,
+        "sustained_window_s": round(sustained_events * sustained_interval_s, 1),
+        "sustained_unthrottled_429": unthrottled_429_sustained,
+        "sustained_debounced_calls": len(exec_timestamps_b),
+        "sustained_coalesced_drops": deb_b.coalesced_drops,
+        "sustained_max_edits_per_60s": max_edits_in_60s,
+        "sustained_debounced_429": max(0, max_edits_in_60s - tg_limit_per_min),
+        "sustained_reduction_pct": round((1.0 - len(exec_timestamps_b) / sustained_events) * 100.0, 1),
     }
 
 
 # ---------------------------------------------------------------------------
-# Experiment 3: Balancing Quality (Greedy Serpentine vs. Within-Bucket 2-opt)
+# Experiment 3: 4-Way Balancer Ablation + Exact Optimality Gap
 # ---------------------------------------------------------------------------
-def run_experiment_3_balancer(num_rosters: int = 200, team_count: int = 3) -> dict:
+def _exact_role_constrained_optimum(
+    users: list[Any], team_count: int = 3
+) -> tuple[int, float]:
+    """
+    Exact discrete global optimizer matching RoleBasedBalancingStrategy's feasibility
+    space (3 GKs locked one per team; 6 DEF -> (2,2,2), 6 MID -> (2,2,2), 3 FWD -> (1,1,1)).
+    Evaluates balanced sums over all feasible partition combinations (90 * 90 * 6 = 48,600)
+    with a fast outer sum pruning loop to prove exact global minimum rating gap.
+    """
+    from app.core.domain.balancer import BalanceBucket, get_bucket_for_position
+
+    gks = sorted(
+        [u.rating for u in users if get_bucket_for_position(u.position) == BalanceBucket.GK],
+        reverse=True,
+    )
+    defs = [u.rating for u in users if get_bucket_for_position(u.position) == BalanceBucket.DEF]
+    mids = [u.rating for u in users if get_bucket_for_position(u.position) == BalanceBucket.MID]
+    fwds = [u.rating for u in users if get_bucket_for_position(u.position) == BalanceBucket.FWD]
+
+    assert team_count == 3 and len(gks) == 3 and len(defs) == 6 and len(mids) == 6 and len(fwds) == 3
+
+    def two_subset_partitions(vals: list[int]) -> list[tuple[int, int, int]]:
+        idx = list(range(6))
+        out: list[tuple[int, int, int]] = []
+        seen: set[tuple[int, int, int]] = set()
+        for a_pair in itertools.combinations(idx, 2):
+            rem = [i for i in idx if i not in a_pair]
+            s0 = vals[a_pair[0]] + vals[a_pair[1]]
+            for b_pair in itertools.combinations(rem, 2):
+                c_pair = [i for i in rem if i not in b_pair]
+                s1 = vals[b_pair[0]] + vals[b_pair[1]]
+                s2 = vals[c_pair[0]] + vals[c_pair[1]]
+                key = (s0, s1, s2)
+                if key not in seen:
+                    seen.add(key)
+                    out.append(key)
+        return out
+
+    def_sums = two_subset_partitions(defs)
+    mid_sums = two_subset_partitions(mids)
+    fwd_perms = list(set(itertools.permutations(fwds)))
+
+    base0, base1, base2 = gks[0], gks[1], gks[2]
+    total_all = sum(gks) + sum(defs) + sum(mids) + sum(fwds)
+    mean_t = total_all / 3.0
+
+    best_gap = 10**9
+    best_var = 1e18
+
+    for d0, d1, d2 in def_sums:
+        p0, p1, p2 = base0 + d0, base1 + d1, base2 + d2
+        for m0, m1, m2 in mid_sums:
+            q0, q1, q2 = p0 + m0, p1 + m1, p2 + m2
+            for f0, f1, f2 in fwd_perms:
+                t0, t1, t2 = q0 + f0, q1 + f1, q2 + f2
+                gap = max(t0, t1, t2) - min(t0, t1, t2)
+                if gap <= best_gap:
+                    var = (t0 - mean_t) ** 2 + (t1 - mean_t) ** 2 + (t2 - mean_t) ** 2
+                    if gap < best_gap or var < best_var:
+                        best_gap = gap
+                        best_var = var
+    return int(best_gap), float(best_var)
+
+
+def run_experiment_3_balancer(
+    num_rosters: int = 200,
+    exact_sample_size: int = 30,
+    team_count: int = 3,
+) -> dict[str, Any]:
+    from app.core.domain import balancer
     from app.core.domain.balancer import (
+        BalanceBucket,
         Player,
         RoleBasedBalancingStrategy,
-        _optimize_same_bucket_2opt,
         _team_spread_sq,
+        get_bucket_for_position,
     )
 
     rng = random.Random(20261218)
@@ -160,176 +475,354 @@ def run_experiment_3_balancer(num_rosters: int = 200, team_count: int = 3) -> di
         + ["ST", "LW", "RW"]
     )
 
-    greedy_gaps: list[float] = []
+    bucket_reset_gaps: list[float] = []
+    continuous_serp_gaps: list[float] = []
+    weakest_greedy_gaps: list[float] = []
     opt_gaps: list[float] = []
-    greedy_vars: list[float] = []
+
+    bucket_reset_vars: list[float] = []
+    continuous_serp_vars: list[float] = []
+    weakest_greedy_vars: list[float] = []
     opt_vars: list[float] = []
+
     opt_times_ms: list[float] = []
+    exact_gaps: list[int] = []
+    exact_vs_2opt_diffs: list[int] = []
+    exact_times_ms: list[float] = []
 
     strategy = RoleBasedBalancingStrategy()
 
-    for _ in range(num_rosters):
-        users = []
-        for idx, pos in enumerate(positions_template, start=1):
-            rating = rng.randint(70, 165)
-            u = Player(
+    for roster_idx in range(num_rosters):
+        users = [
+            Player(
                 user_id=idx,
                 full_name=f"Player {idx}",
                 position=pos,
-                rating_override=rating,
+                rating_override=rng.randint(70, 165),
             )
-            users.append(u)
+            for idx, pos in enumerate(positions_template, start=1)
+        ]
 
-        # Build serpentine baseline (before 2-opt) by replicating initial bucket serpentine
-        buckets: dict[str, list] = {"GK": [], "DEF": [], "MID": [], "FWD": []}
+        # 1. Bucket-reset serpentine
+        buckets: dict[BalanceBucket, list[Player]] = {
+            BalanceBucket.GK: [],
+            BalanceBucket.DEF: [],
+            BalanceBucket.MID: [],
+            BalanceBucket.FWD: [],
+        }
         for u in users:
-            if u.position == "GK":
-                buckets["GK"].append(u)
-            elif u.position in ("CB", "LB", "RB", "DEF"):
-                buckets["DEF"].append(u)
-            elif u.position in ("CM", "CDM", "CAM", "LM", "RM", "MID"):
-                buckets["MID"].append(u)
-            else:
-                buckets["FWD"].append(u)
+            buckets[get_bucket_for_position(u.position)].append(u)
 
-        serpentine_teams: list[list[Player]] = [[] for _ in range(team_count)]
-        for bname in ("GK", "DEF", "MID", "FWD"):
-            b_sorted = sorted(buckets[bname], key=lambda x: x.rating, reverse=True)
+        reset_teams: list[list[Player]] = [[] for _ in range(team_count)]
+        cont_ordered: list[Player] = []
+        for b_key in (BalanceBucket.GK, BalanceBucket.DEF, BalanceBucket.MID, BalanceBucket.FWD):
+            b_sorted = sorted(buckets[b_key], key=lambda x: x.rating, reverse=True)
+            cont_ordered.extend(b_sorted)
             for i, u in enumerate(b_sorted):
                 cycle = i // team_count
                 slot = i % team_count
                 t_idx = slot if cycle % 2 == 0 else team_count - 1 - slot
-                serpentine_teams[t_idx].append(u)
+                reset_teams[t_idx].append(u)
 
-        g_totals = [sum(u.rating for u in team) for team in serpentine_teams]
-        greedy_gaps.append(max(g_totals) - min(g_totals))
-        greedy_vars.append(_team_spread_sq(serpentine_teams))
+        r_tot = [sum(u.rating for u in t) for t in reset_teams]
+        bucket_reset_gaps.append(max(r_tot) - min(r_tot))
+        bucket_reset_vars.append(_team_spread_sq(reset_teams))
 
-        # Run real production RoleBasedBalancingStrategy (includes 2-opt)
+        # 2. Continuous cross-bucket serpentine (no reset)
+        cont_teams: list[list[Player]] = [[] for _ in range(team_count)]
+        for i, u in enumerate(cont_ordered):
+            cycle = i // team_count
+            slot = i % team_count
+            t_idx = slot if cycle % 2 == 0 else team_count - 1 - slot
+            cont_teams[t_idx].append(u)
+
+        c_tot = [sum(u.rating for u in t) for t in cont_teams]
+        continuous_serp_gaps.append(max(c_tot) - min(c_tot))
+        continuous_serp_vars.append(_team_spread_sq(cont_teams))
+
+        # 3. Weakest-first greedy ONLY (production Phases 1-3 without 2-opt)
+        with patch.object(balancer, "_optimize_same_bucket_2opt", lambda teams, locked_player_ids=None: None):
+            greedy_teams = strategy.balance(users, team_count=team_count)
+        w_tot = [sum(u.rating for u in t) for t in greedy_teams]
+        weakest_greedy_gaps.append(max(w_tot) - min(w_tot))
+        weakest_greedy_vars.append(_team_spread_sq(greedy_teams))
+
+        # 4. Weakest-first greedy + 2-opt (full production strategy)
         t0 = time.perf_counter()
-        balanced = strategy.balance(users, team_count=team_count)
+        balanced_teams = strategy.balance(users, team_count=team_count)
         opt_times_ms.append((time.perf_counter() - t0) * 1000.0)
 
-        o_totals = [sum(u.rating for u in team) for team in balanced]
-        opt_gaps.append(max(o_totals) - min(o_totals))
-        opt_vars.append(_team_spread_sq(balanced))
+        o_tot = [sum(u.rating for u in t) for t in balanced_teams]
+        opt_gap = max(o_tot) - min(o_tot)
+        opt_gaps.append(opt_gap)
+        opt_vars.append(_team_spread_sq(balanced_teams))
 
-    mean_greedy_gap = statistics.mean(greedy_gaps)
-    mean_opt_gap = statistics.mean(opt_gaps)
-    gap_reduction_pct = (1.0 - mean_opt_gap / mean_greedy_gap) * 100.0 if mean_greedy_gap else 0.0
+        # Exact solver optimality gap on first N rosters
+        if roster_idx < exact_sample_size:
+            ex_t0 = time.perf_counter()
+            ex_gap, _ = _exact_role_constrained_optimum(users, team_count=team_count)
+            exact_times_ms.append((time.perf_counter() - ex_t0) * 1000.0)
+            exact_gaps.append(ex_gap)
+            exact_vs_2opt_diffs.append(int(opt_gap) - ex_gap)
 
-    # Ensure _optimize_same_bucket_2opt symbol is explicitly referenced
-    assert callable(_optimize_same_bucket_2opt)
+    def summarize(gaps: list[float], var_list: list[float]) -> dict[str, Any]:
+        return {
+            "mean_gap": round(statistics.mean(gaps), 2),
+            "median_gap": round(statistics.median(gaps), 2),
+            "p95_gap": round(percentile(gaps, 95), 2),
+            "max_gap": int(max(gaps)),
+            "mean_var": round(statistics.mean(var_list), 1),
+        }
+
+    exact_matches = sum(1 for d in exact_vs_2opt_diffs if d == 0)
+    within_3 = sum(1 for d in exact_vs_2opt_diffs if d <= 3)
+
+    greedy_mean = statistics.mean(weakest_greedy_gaps)
+    opt_mean = statistics.mean(opt_gaps)
+    true_2opt_reduction_pct = (1.0 - opt_mean / greedy_mean) * 100.0 if greedy_mean else 0.0
 
     return {
         "num_rosters": num_rosters,
         "team_count": team_count,
-        "greedy_mean_gap": round(mean_greedy_gap, 2),
-        "greedy_max_gap": int(max(greedy_gaps)),
-        "opt_mean_gap": round(mean_opt_gap, 2),
-        "opt_max_gap": int(max(opt_gaps)),
-        "gap_reduction_pct": round(gap_reduction_pct, 1),
-        "greedy_mean_var": round(statistics.mean(greedy_vars), 1),
-        "opt_mean_var": round(statistics.mean(opt_vars), 1),
-        "opt_mean_ms": round(statistics.mean(opt_times_ms), 3),
-        "opt_p95_ms": round(percentile(opt_times_ms, 95), 3),
+        "bucket_reset_serpentine": summarize(bucket_reset_gaps, bucket_reset_vars),
+        "continuous_serpentine": summarize(continuous_serp_gaps, continuous_serp_vars),
+        "weakest_first_greedy": summarize(weakest_greedy_gaps, weakest_greedy_vars),
+        "weakest_first_plus_2opt": {
+            **summarize(opt_gaps, opt_vars),
+            "mean_ms": round(statistics.mean(opt_times_ms), 3),
+            "p95_ms": round(percentile(opt_times_ms, 95), 3),
+            "true_2opt_gap_reduction_pct": round(true_2opt_reduction_pct, 1),
+        },
+        "exact_optimality_ablation": {
+            "sample_rosters": exact_sample_size,
+            "exact_mean_gap": round(statistics.mean(exact_gaps), 2),
+            "twopt_sample_mean_gap": round(statistics.mean(opt_gaps[:exact_sample_size]), 2),
+            "mean_optimality_gap_pts": round(statistics.mean(exact_vs_2opt_diffs), 2),
+            "max_optimality_gap_pts": int(max(exact_vs_2opt_diffs)),
+            "exact_match_pct": round((exact_matches / exact_sample_size) * 100.0, 1),
+            "within_3_pts_pct": round((within_3 / exact_sample_size) * 100.0, 1),
+            "exact_mean_ms": round(statistics.mean(exact_times_ms), 2),
+        },
     }
 
 
 # ---------------------------------------------------------------------------
-# Experiment 4: FastAPI Single-Process Concurrency & Saturation Curve (ASGI)
+# Experiment 4: Real Uvicorn Loopback HTTP Load Curve (Repeated Trials)
 # ---------------------------------------------------------------------------
-async def _asgi_get(app, path: str) -> int:
-    status_code = 500
-    done = False
-
-    async def receive():
-        nonlocal done
-        if not done:
-            done = True
-            return {"type": "http.request", "body": b"", "more_body": False}
-        return {"type": "http.disconnect"}
-
-    async def send(message):
-        nonlocal status_code
-        if message["type"] == "http.response.start":
-            status_code = message["status"]
-
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": "GET",
-        "scheme": "http",
-        "path": path,
-        "raw_path": path.encode("ascii"),
-        "query_string": b"",
-        "headers": [(b"host", b"benchmark.local")],
-        "client": ("127.0.0.1", 50000),
-        "server": ("benchmark.local", 80),
-    }
-    await app(scope, receive, send)
-    return status_code
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
 
 
-async def run_experiment_4_fastapi_curve(levels: tuple[int, ...] = (10, 50, 100, 250)) -> list[dict]:
-    from app.api.main import app
+async def run_experiment_4_uvicorn_curve(
+    levels: tuple[int, ...] = (10, 25, 50, 100, 200),
+    trials: int = 5,
+) -> list[dict[str, Any]]:
+    import aiohttp
 
-    # Warm-up
-    await _asgi_get(app, "/health/live")
+    port = _find_free_port()
+    env = os.environ.copy()
+    env.update(
+        {
+            "APP_ENV": "test",
+            "BOT_TOKEN": "123456:BENCHMARK_TOKEN_PLACEHOLDER",
+            "RUN_BOT": "false",
+            "RUN_MIGRATIONS": "false",
+            "RUN_SCHEDULER": "false",
+            "RUN_CONSUMER": "false",
+            "POSTGRES_HOST": "127.0.0.1",
+        }
+    )
 
-    results: list[dict] = []
-    for concurrency in levels:
-        latencies_ms: list[float] = []
-        ok_count = 0
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.api.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--log-level",
+            "error",
+        ],
+        cwd=str(ROOT),
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
 
-        async def worker():
-            nonlocal ok_count
-            t0 = time.perf_counter()
-            code = await _asgi_get(app, "/health/live")
-            latencies_ms.append((time.perf_counter() - t0) * 1000.0)
-            if code == 200:
-                ok_count += 1
+    base_url = f"http://127.0.0.1:{port}"
+    try:
+        # Wait up to 15s for Uvicorn to listen
+        async with aiohttp.ClientSession() as wait_client:
+            ready = False
+            for _ in range(150):
+                try:
+                    async with wait_client.get(f"{base_url}/health/live") as resp:
+                        if resp.status == 200:
+                            ready = True
+                            break
+                except Exception:
+                    await asyncio.sleep(0.1)
+            if not ready:
+                raise RuntimeError("Uvicorn benchmark server failed to start within 15s")
 
-        wall_t0 = time.perf_counter()
-        await asyncio.gather(*(worker() for _ in range(concurrency)))
-        wall_s = max(1e-6, time.perf_counter() - wall_t0)
+        results: list[dict[str, Any]] = []
+        connector = aiohttp.TCPConnector(limit=max(levels) + 32)
+        async with aiohttp.ClientSession(connector=connector) as client:
+            # Warmup burst (50 requests at C=10)
+            async def warmup_req() -> None:
+                async with client.get(f"{base_url}/health/live") as r:
+                    await r.read()
 
-        results.append(
-            {
-                "concurrency": concurrency,
-                "ok": ok_count,
-                "rps": round(concurrency / wall_s, 1),
-                "p50_ms": round(percentile(latencies_ms, 50), 2),
-                "p95_ms": round(percentile(latencies_ms, 95), 2),
-                "p99_ms": round(percentile(latencies_ms, 99), 2),
-            }
-        )
-    return results
+            await asyncio.gather(*(warmup_req() for _ in range(50)))
+
+            for concurrency in levels:
+                requests_per_trial = max(200, concurrency * 4)
+                trial_rps: list[float] = []
+                trial_p50: list[float] = []
+                trial_p95: list[float] = []
+                trial_p99: list[float] = []
+                total_ok = 0
+                total_sent = 0
+
+                for _trial in range(trials):
+                    sem = asyncio.Semaphore(concurrency)
+                    lat_ms: list[float] = []
+                    ok = 0
+
+                    async def one_req() -> None:
+                        nonlocal ok
+                        async with sem:
+                            t0 = time.perf_counter()
+                            async with client.get(f"{base_url}/health/live") as resp:
+                                await resp.read()
+                                if resp.status == 200:
+                                    ok += 1
+                            lat_ms.append((time.perf_counter() - t0) * 1000.0)
+
+                    wall_t0 = time.perf_counter()
+                    await asyncio.gather(*(one_req() for _ in range(requests_per_trial)))
+                    wall_s = max(1e-6, time.perf_counter() - wall_t0)
+
+                    trial_rps.append(requests_per_trial / wall_s)
+                    trial_p50.append(percentile(lat_ms, 50))
+                    trial_p95.append(percentile(lat_ms, 95))
+                    trial_p99.append(percentile(lat_ms, 99))
+                    total_ok += ok
+                    total_sent += requests_per_trial
+                    await asyncio.sleep(0.05)
+
+                results.append(
+                    {
+                        "concurrency": concurrency,
+                        "trials": trials,
+                        "requests_per_trial": requests_per_trial,
+                        "ok_total": total_ok,
+                        "sent_total": total_sent,
+                        "rps_mean": round(statistics.mean(trial_rps), 1),
+                        "rps_std": round(statistics.stdev(trial_rps), 1) if trials > 1 else 0.0,
+                        "p50_mean_ms": round(statistics.mean(trial_p50), 2),
+                        "p95_mean_ms": round(statistics.mean(trial_p95), 2),
+                        "p99_mean_ms": round(statistics.mean(trial_p99), 2),
+                        "p99_std_ms": round(statistics.stdev(trial_p99), 2) if trials > 1 else 0.0,
+                    }
+                )
+        return results
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 async def main() -> None:
-    print(f"=== Architectural Experiments ({datetime.now(timezone.utc).isoformat()}) ===")
+    parser = argparse.ArgumentParser(description="Run reproducible B4BPROJ6 architectural benchmarks.")
+    parser.add_argument("--json-out", type=str, default="", help="Optional path to save raw JSON results.")
+    parser.add_argument(
+        "--only",
+        type=str,
+        default="all",
+        choices=("all", "1", "2", "3", "4"),
+        help="Run all experiments or a single numbered experiment.",
+    )
+    args = parser.parse_args()
 
-    e1 = await run_experiment_1_concurrency()
-    print("\n[Experiment 1] Flash-Crowd Concurrency (100 joins -> 16 slots)")
-    print(f"  Naive (no lock) : active={e1['naive_active']}/{e1['max_players']} (OVERBOOKED by +{e1['naive_overbooked']}), wall={e1['naive_wall_ms']} ms")
-    print(f"  Row Lock (ours) : active={e1['locked_active']}/{e1['max_players']} (overbooked={e1['locked_overbooked']}), reserve={e1['locked_reserve']}, wall={e1['locked_wall_ms']} ms, p50={e1['locked_p50_ms']} ms, p95={e1['locked_p95_ms']} ms, p99={e1['locked_p99_ms']} ms")
+    print(f"=== Reproducible Architectural Experiments ({datetime.now(timezone.utc).isoformat()}) ===")
+    payload: dict[str, Any] = {"generated_at_utc": datetime.now(timezone.utc).isoformat()}
 
-    e2 = await run_experiment_2_rate_limit()
-    print("\n[Experiment 2] Telegram Rate Limit (100 burst events, 20 edits/min cap)")
-    print(f"  Unbuffered      : ok={e2['direct_ok']}, HTTP_429_FAILED={e2['direct_429']}")
-    print(f"  Debouncer (ours): calls={e2['debounced_calls']}, HTTP_429_FAILED={e2['debounced_429']} (traffic reduction={e2['reduction_pct']}%)")
+    if args.only in ("all", "1"):
+        e1 = await run_experiment_1_concurrency()
+        payload["experiment_1"] = e1
+        print(f"\n[Experiment 1] Flash-Crowd Concurrency ({e1['backend']}, 100 joins -> 16 slots)")
+        print(
+            f"  Unlocked (READ COMMITTED): active={e1['naive_active']}/{e1['max_players']} "
+            f"(OVERBOOKED by +{e1['naive_overbooked']}), wall={e1['naive_wall_ms']} ms, "
+            f"p50={e1['naive_p50_ms']} ms, p99={e1['naive_p99_ms']} ms"
+        )
+        print(
+            f"  Row Lock (FOR UPDATE)    : active={e1['locked_active']}/{e1['max_players']} "
+            f"(overbooked={e1['locked_overbooked']}), reserve={e1['locked_reserve']}, "
+            f"fifo={e1['fifo_preserved']}, wall={e1['locked_wall_ms']} ms, "
+            f"p50={e1['locked_p50_ms']} ms, p95={e1['locked_p95_ms']} ms, p99={e1['locked_p99_ms']} ms"
+        )
 
-    e3 = run_experiment_3_balancer()
-    print(f"\n[Experiment 3] Team Balancing Quality ({e3['num_rosters']} x 18-player {e3['team_count']}-team rosters)")
-    print(f"  Greedy Serpentine: mean_gap={e3['greedy_mean_gap']} (max={e3['greedy_max_gap']}), mean_var={e3['greedy_mean_var']}")
-    print(f"  2-opt (ours)     : mean_gap={e3['opt_mean_gap']} (max={e3['opt_max_gap']}), mean_var={e3['opt_mean_var']} (gap reduced by {e3['gap_reduction_pct']}%), mean={e3['opt_mean_ms']} ms, p95={e3['opt_p95_ms']} ms")
+    if args.only in ("all", "2"):
+        e2 = await run_experiment_2_rate_limit()
+        payload["experiment_2"] = e2
+        print(f"\n[Experiment 2] TelegramRenderDebouncer (cooldown={e2['cooldown_seconds']}s, cap=20/min)")
+        print(
+            f"  Flash 100 events     : unthrottled_429={e2['flash_unthrottled_429']} -> "
+            f"debounced_calls={e2['flash_debounced_calls']} (429={e2['flash_debounced_429']}, "
+            f"coalesced={e2['flash_coalesced_drops']}, reduction={e2['flash_reduction_pct']}%)"
+        )
+        print(
+            f"  Sustained 60s (120)  : unthrottled_429={e2['sustained_unthrottled_429']} -> "
+            f"debounced_calls={e2['sustained_debounced_calls']}, max_in_60s={e2['sustained_max_edits_per_60s']} "
+            f"(429={e2['sustained_debounced_429']}, coalesced={e2['sustained_coalesced_drops']}, "
+            f"reduction={e2['sustained_reduction_pct']}%)"
+        )
 
-    e4 = await run_experiment_4_fastapi_curve()
-    print("\n[Experiment 4] FastAPI Single-Process Concurrency Curve (/health/live via ASGI)")
-    for row in e4:
-        print(f"  C={row['concurrency']:>3}: ok={row['ok']}/{row['concurrency']}, RPS={row['rps']:>7}, p50={row['p50_ms']:>5} ms, p95={row['p95_ms']:>5} ms, p99={row['p99_ms']:>5} ms")
+    if args.only in ("all", "3"):
+        e3 = run_experiment_3_balancer()
+        payload["experiment_3"] = e3
+        print(f"\n[Experiment 3] Team Balancer 4-Way Ablation ({e3['num_rosters']} x 18-player {e3['team_count']}-team rosters)")
+        print(f"  1. Bucket-Reset Serpentine : mean_gap={e3['bucket_reset_serpentine']['mean_gap']} (max={e3['bucket_reset_serpentine']['max_gap']})")
+        print(f"  2. Continuous Serpentine   : mean_gap={e3['continuous_serpentine']['mean_gap']} (max={e3['continuous_serpentine']['max_gap']})")
+        print(f"  3. Weakest-First Greedy    : mean_gap={e3['weakest_first_greedy']['mean_gap']} (max={e3['weakest_first_greedy']['max_gap']})")
+        print(
+            f"  4. Greedy + 2-opt (prod)   : mean_gap={e3['weakest_first_plus_2opt']['mean_gap']} "
+            f"(max={e3['weakest_first_plus_2opt']['max_gap']}, p95={e3['weakest_first_plus_2opt']['p95_ms']} ms, "
+            f"true 2-opt reduction=-{e3['weakest_first_plus_2opt']['true_2opt_gap_reduction_pct']}%)"
+        )
+        ex = e3["exact_optimality_ablation"]
+        print(
+            f"  Exact Global Optimum ({ex['sample_rosters']}r) : exact_gap={ex['exact_mean_gap']} vs 2-opt={ex['twopt_sample_mean_gap']} "
+            f"(optimality gap=+{ex['mean_optimality_gap_pts']} pts, {ex['exact_match_pct']}% exact, "
+            f"{ex['within_3_pts_pct']}% <=3 pts, exact_time={ex['exact_mean_ms']} ms)"
+        )
+
+    if args.only in ("all", "4"):
+        e4 = await run_experiment_4_uvicorn_curve()
+        payload["experiment_4"] = e4
+        print("\n[Experiment 4] Real Uvicorn HTTP Load Curve (/health/live, 5 trials per concurrency level)")
+        for row in e4:
+            print(
+                f"  C={row['concurrency']:>3}: ok={row['ok_total']}/{row['sent_total']}, "
+                f"RPS={row['rps_mean']:>7} +/- {row['rps_std']:<5}, "
+                f"p50={row['p50_mean_ms']:>5} ms, p95={row['p95_mean_ms']:>5} ms, "
+                f"p99={row['p99_mean_ms']:>5} +/- {row['p99_std_ms']} ms"
+            )
+
+    if args.json_out:
+        out_path = Path(args.json_out)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        print(f"\nSaved JSON benchmark report to {out_path}")
 
 
 if __name__ == "__main__":

@@ -690,7 +690,7 @@ async def enforce_data_retention_policy(session=None) -> dict[str, int]:
     from datetime import timezone
     from sqlalchemy import delete
     from app.core.domain.tenant_policy import resolve_tenant_policy
-    from app.db.models import AdBannerEvent, BotOutboundLog, ChatMember
+    from app.db.models import AdBannerEvent, BotOutboundLog, ChatMember, ShadowIdentityVault
 
     async def _run(s) -> dict[str, int]:
         chats = (await s.execute(select(Chat))).scalars().all()
@@ -725,11 +725,17 @@ async def enforce_data_retention_policy(session=None) -> dict[str, int]:
         )
         purged_bot_logs = int(res_logs.rowcount or 0)
 
+        res_vault = await s.execute(
+            delete(ShadowIdentityVault).where(ShadowIdentityVault.archived_at < logs_cutoff)
+        )
+        purged_vault_entries = int(res_vault.rowcount or 0)
+
         await s.commit()
         return {
             "purged_members": purged_members,
             "purged_events": purged_events,
             "purged_bot_logs": purged_bot_logs,
+            "purged_vault_entries": purged_vault_entries,
         }
 
     if session is not None:

@@ -7,7 +7,7 @@ from aiogram.client.session.middlewares.base import BaseRequestMiddleware, NextR
 from aiogram.methods import TelegramMethod
 from aiogram.methods.base import Response
 
-from app.core.logging_config import request_id_var
+from app.core.logging_config import request_id_var, tenant_chat_id_var
 from app.core.metrics import (
     BOT_OUTBOUND_DURATION_SECONDS,
     BOT_OUTBOUND_MESSAGES_TOTAL,
@@ -134,6 +134,11 @@ class OutboundBotAuditMiddleware(BaseRequestMiddleware):
             ).inc()
             BOT_OUTBOUND_DURATION_SECONDS.labels(method=meta["method"]).observe(elapsed_s)
             req_id = request_id_var.get()
+            source_chat_id = (
+                meta["target_chat_id"]
+                if meta["direction"] == "group_post"
+                else tenant_chat_id_var.get()
+            )
             try:
                 from app.db.models import BotOutboundLog
 
@@ -142,6 +147,7 @@ class OutboundBotAuditMiddleware(BaseRequestMiddleware):
                     session.add(
                         BotOutboundLog(
                             target_chat_id=meta["target_chat_id"],
+                            source_chat_id=source_chat_id,
                             direction=meta["direction"],
                             method=meta["method"],
                             content_type=meta["content_type"],

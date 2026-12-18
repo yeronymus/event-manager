@@ -278,4 +278,20 @@ class GameLifecycleService:
             self.session.add_all(stats_to_add)
 
         await self.stats.apply_game_results(game, mvp_ids)
+        from app.core.services.audit import record_audit_log
+
+        record_audit_log(
+            self.session,
+            action="GAME_FINISHED",
+            actor_user_id=getattr(data, "actor_user_id", None) or getattr(game, "created_by", None),
+            chat_id=game.chat_id,
+            target_type="game",
+            target_id=game.id,
+            payload={
+                "score_a": game.score_a,
+                "score_b": game.score_b,
+                "score_c": game.score_c,
+                "mvp_ids": sorted(mvp_ids),
+            },
+        )
         return game
